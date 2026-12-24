@@ -1,8 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "opsmesh"
 version = "0.1.0"
 description = "OPSMESH — Evidence-aware, human-supervised B2B Lead-to-Opportunity Operations Agent"
 requires-python = ">=3.11"
+
+[tool.setuptools]
+packages = [
+    "opsmesh",
+    "opsmesh.adapters",
+    "opsmesh.adapters.crm",
+    "opsmesh.adapters.db",
+    "opsmesh.adapters.email",
+    "opsmesh.adapters.llm",
+    "opsmesh.adapters.notifier",
+    "opsmesh.adapters.research",
+    "opsmesh.api",
+    "opsmesh.api.routes",
+    "opsmesh.eval",
+    "opsmesh.guardrails",
+    "opsmesh.mcp",
+    "opsmesh.observability",
+    "opsmesh.reconciler",
+    "opsmesh.scripts",
+    "opsmesh.services",
+    "opsmesh.specialists",
+    "opsmesh.tools",
+]
+
+[tool.setuptools.package-data]
+"opsmesh" = ["static/**/*", "eval/*.jsonl"]
 
 [tool.ruff]
 line-length = 100
