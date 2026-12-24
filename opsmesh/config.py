@@ -97,11 +97,25 @@ class Settings(BaseSettings):
     llm_default_model: str = "openai/gpt-oss-120b"  # Groq's recommended free-tier model
     crm_provider: str = "mock"        # mock | hubspot
     crm_api_key: str = ""
-    email_provider: str = "mock"      # mock | resend
-    email_api_key: str = ""
+    email_provider: str = "mock"      # mock | resend | smtp
+    email_api_key: str = ""            # Resend API key (provider=resend)
     email_kill_switch: bool = True     # safety: true = block all real sends (flip to false in prod)
-    research_provider: str = "mock"   # mock | exa
+    research_provider: str = "mock"     # mock | exa
     exa_api_key: str = ""
+
+    # --- SMTP provider settings (OpsMesh 2.2, provider=smtp) ---
+    # Works with Gmail App Passwords, Brevo, Mailgun relays, or a company SMTP.
+    #   Gmail:   host=smtp.gmail.com port=587 tls=starttls user=<your@gmail.com>
+    #            password=<16-char App Password> (Google Account → Security →
+    #            2-Step Verification → App passwords)
+    #   Brevo:   host=smtp-relay.brevo.com port=587 tls=starttls
+    #            user=<your SMTP login> password=<SMTP key>
+    #   Port 465 servers (SSL): set smtp_use_tls=ssl
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: str = "starttls"     # starttls | ssl | none
 
     # --- Webhook ---
     webhook_secret: str = ""

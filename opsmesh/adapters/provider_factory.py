@@ -77,6 +77,29 @@ def create_email_provider(settings: Settings) -> EmailProvider:
         if not settings.email_api_key:
             raise ValueError("OPSMESH_EMAIL_PROVIDER=resend requires OPSMESH_EMAIL_API_KEY")
         return ResendEmailProvider(api_key=settings.email_api_key)
+    elif settings.email_provider == "smtp":
+        # OpsMesh 2.2: real email over any SMTP server (Gmail app password,
+        # Brevo, Mailgun relay, company SMTP) — stdlib only, no new dependency.
+        from opsmesh.adapters.email.smtp import SMTPEmailProvider
+        host = getattr(settings, "smtp_host", "")
+        user = getattr(settings, "smtp_user", "")
+        password = getattr(settings, "smtp_password", "")
+        if not host:
+            raise ValueError(
+                "OPSMESH_EMAIL_PROVIDER=smtp requires OPSMESH_SMTP_HOST "
+                "(e.g. smtp.gmail.com — see .env.example for the full recipe)"
+            )
+        if (user or password) and not (user and password):
+            raise ValueError(
+                "OPSMESH_SMTP_USER and OPSMESH_SMTP_PASSWORD must be set together"
+            )
+        return SMTPEmailProvider(
+            host=host,
+            port=getattr(settings, "smtp_port", 587),
+            username=user,
+            password=password,
+            use_tls=getattr(settings, "smtp_use_tls", "starttls"),
+        )
     elif settings.email_provider == "mock":
         return MockEmailProvider()
     else:
@@ -101,10 +124,42 @@ def create_notifier(settings: Settings) -> Notifier:
     return MockNotifier()
 
 
+# ---------------------------------------------------------------------------
+# OpsMesh 2.2: fail-soft provider creation for LIVE SERVERS.
+#
+# The strict creators above raise ValueError on missing keys — exactly what
+# tests want (misconfiguration must be loud). But a live deployment should
+# prefer booting over crashing: if an operator selects provider=resend but
+# forgets the API key, the app now boots with the MOCK provider and a loud
+# warning instead of dying at startup and taking the whole dashboard down.
+# The /api/v1/email/status endpoint surfaces the misconfiguration so the UI
+# can tell the operator exactly what to fix.
+# ---------------------------------------------------------------------------
+
+import logging
+
+_logger = logging.getLogger(__name__)
+
+
+def create_email_provider_safe(settings: Settings) -> EmailProvider:
+    """create_email_provider, but falls back to Mock on misconfiguration."""
+    try:
+        return create_email_provider(settings)
+    except ValueError as e:
+        if settings.email_provider == "mock":
+            raise  # mock itself never fails — anything else is a code bug
+        _logger.warning(
+            "email_provider_fallback_to_mock: %s "
+            "(set the missing env var to enable REAL email delivery)", e
+        )
+        return MockEmailProvider()
+
+
 __all__ = [
     "create_llm_provider",
     "create_research_provider",
     "create_email_provider",
+    "create_email_provider_safe",
     "create_crm_provider",
     "create_notifier",
 ]

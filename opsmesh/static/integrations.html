@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OPSMESH -- Integrations</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=8">
+  <title>OpsMesh — Integrations</title>
+  <link rel="stylesheet" href="/ui/css/app.css?v=9">
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/ui/js/app.js?v=8"></script>
-  <script src="/ui/js/shell.js?v=8"></script>
+  <script src="/ui/js/app.js?v=9"></script>
+  <script src="/ui/js/shell.js?v=9"></script>
   <script>
     (async function () {
       const ok = await OPSMESH.auth.requireAuth();
@@ -23,6 +23,11 @@
         '<div class="page-header">' +
           '<h1>Integrations</h1>' +
           '<div class="meta" id="refreshed">--</div>' +
+        "</div>" +
+
+        '<div class="card" id="email-card">' +
+          '<h2>Email delivery <span class="card-hint" id="email-mode-hint"></span></h2>' +
+          '<div id="email-setup"></div>' +
         "</div>" +
 
         '<div class="card">' +
@@ -56,6 +61,10 @@
 
       ui.showLoading("#health");
       ui.showLoading("#providers");
+      ui.showLoading("#email-setup");
+
+      // --- Email delivery card (OpsMesh 2.2): status + real test send ---
+      renderEmailCard();
 
       try {
         const [health, integrations] = await Promise.all([
@@ -130,6 +139,152 @@
 
       function row(k, v) {
         return "<tr><td>" + ui.escape(k) + "</td><td>" + v + "</td></tr>";
+      }
+
+      // ================================================================
+      // Email delivery card (OpsMesh 2.2)
+      // - live status from /api/v1/email/status (provider, kill switch,
+      //   demo/live, test recipient, last send)
+      // - one-click REAL test send via /api/v1/email/test with the exact
+      //   provider error surfaced if it fails
+      // - copy-paste env recipes for Gmail SMTP / Breivo SMTP / Resend
+      // ================================================================
+      function renderEmailCard() {
+        api.get("/api/v1/email/status").then(function (st) {
+          var box = document.getElementById("email-setup");
+          if (!st) { box.innerHTML = ""; return; }
+          var hint = document.getElementById("email-mode-hint");
+          var live = st.real_delivery && !st.kill_switch;
+
+          if (hint) {
+            hint.innerHTML = live
+              ? '<span class="badge success">LIVE — real delivery</span>'
+              : (st.kill_switch
+                ? '<span class="badge danger">kill switch ON</span>'
+                : '<span class="badge warning">SIMULATED (mock)</span>');
+          }
+
+          var modeNotice = live
+            ? '<div class="notice success"><div><strong>Email is LIVE.</strong> Real delivery via <code>' +
+              ui.escape(st.provider_effective) + "</code>. Last send: " +
+              (st.last_send ? "<code>" + ui.escape(st.last_send.status) + "</code> → " + ui.escape(st.last_send.recipient) : "none yet") +
+              ".</div></div>"
+            : '<div class="notice ' + (st.kill_switch ? "danger" : "warning") + '"><div><strong>Email is not being delivered for real.</strong> ' +
+              (st.kill_switch ? "The kill switch is ON."
+                : "The provider is a mock — no real email can leave this deployment.") +
+              ' Follow the checklist below, then use the test send to prove it end to end.</div></div>';
+
+          var guidance = (st.guidance || []).map(function (g, i) {
+            return '<li>' + ui.escape(g) + "</li>";
+          }).join("");
+
+          var smtp = st.smtp || {};
+          var smtpLine = (st.provider_effective === "smtp" || st.provider_requested === "smtp")
+            ? row("SMTP host", "<code>" + ui.escape((smtp.host || "--") + ":" + (smtp.port || 587)) + "</code>") +
+              row("SMTP user", "<code>" + ui.escape(smtp.user || "--") + "</code>") +
+              row("SMTP password", smtp.password_set ? '<span class="badge success">set</span>' : '<span class="badge danger">missing</span>') +
+              row("TLS mode", "<code>" + ui.escape(smtp.use_tls || "starttls") + "</code>")
+            : "";
+
+          var sends = st.sends || {};
+          box.innerHTML =
+            modeNotice +
+            '<div class="table-wrap" style="margin-top:12px;"><table>' +
+              row("Provider requested", "<code>" + ui.escape(st.provider_requested || "--") + "</code>") +
+              row("Provider effective", "<code>" + ui.escape(st.provider_effective || "--") + "</code> " +
+                (st.real_delivery ? '<span class="badge success">real</span>' : '<span class="badge neutral">simulated</span>')) +
+              row("Kill switch", st.kill_switch
+                ? '<span class="badge danger">ON — all real sends blocked</span>'
+                : '<span class="badge success">OFF</span>') +
+              row("Demo mode", st.demo_mode
+                ? '<span class="badge warning">on — sends restricted to the test recipient</span>'
+                : '<span class="badge neutral">off</span>') +
+              row("Test recipient", st.test_recipient ? "<code>" + ui.escape(st.test_recipient) + "</code>"
+                : '<span class="badge danger">not set</span>') +
+              row("Sender identity", "<code>" + ui.escape(st.sender_identity || "--") + "</code>") +
+              smtpLine +
+              row("Sends (recorded)", (sends.sent || 0) + " sent · " + (sends.skipped || 0) + " skipped · " +
+                (sends.skipped_demo || 0) + " skipped-demo · " + (sends.failed || 0) + " failed") +
+            "</table></div>" +
+            '<div class="spread" style="margin-top:14px;">' +
+              '<div style="flex:1;min-width:260px;">' +
+                '<label style="font-weight:700;font-size:12.5px;color:var(--text-soft);">Send a REAL test email</label>' +
+                '<div class="copy-row" style="margin-top:6px;">' +
+                  '<input id="email-test-to" type="text" placeholder="you@yourdomain.com"' +
+                    (st.test_recipient ? ' value="' + ui.escape(st.test_recipient) + '"' : "") + '>' +
+                  '<button class="btn primary" id="email-test-btn">Send test</button>' +
+                '</div>' +
+                '<div class="hint">In demo mode this must equal OPSMESH_EMAIL_TEST_RECIPIENT. The reply is the exact provider response — no guessing.</div>' +
+              '</div>' +
+            '</div>' +
+            '<div id="email-test-out" style="margin-top:10px;"></div>' +
+            (guidance ? '<div class="card" style="box-shadow:none;background:var(--surface-2);margin-top:16px;">' +
+              "<h2>Enable real delivery — checklist</h2>" +
+              '<ol style="margin:0 0 10px;padding-left:20px;font-size:13px;">' + guidance + "</ol>" +
+              '<details><summary style="cursor:pointer;font-weight:700;font-size:12.5px;">Copy-paste env recipes (Gmail SMTP / Breivo / Resend)</summary>' +
+                '<pre class="code-block" style="margin-top:10px;">' +
+                  '# Option A — Gmail SMTP (works with a free Gmail account + App Password)\n' +
+                  'OPSMESH_EMAIL_PROVIDER=smtp\n' +
+                  'OPSMESH_SMTP_HOST=smtp.gmail.com\n' +
+                  'OPSMESH_SMTP_PORT=587\n' +
+                  'OPSMESH_SMTP_USER=you@gmail.com\n' +
+                  'OPSMESH_SMTP_PASSWORD=<16-char App Password>   # Google Account -> Security -> 2-Step -> App passwords\n' +
+                  'OPSMESH_SMTP_USE_TLS=starttls\n\n' +
+                  '# Option B — Brevo SMTP (300 emails/day free)\n' +
+                  'OPSMESH_EMAIL_PROVIDER=smtp\n' +
+                  'OPSMESH_SMTP_HOST=smtp-relay.brevo.com\n' +
+                  'OPSMESH_SMTP_PORT=587\n' +
+                  'OPSMESH_SMTP_USER=<your Brevo SMTP login>\n' +
+                  'OPSMESH_SMTP_PASSWORD=<your Brevo SMTP key>\n\n' +
+                  '# Option C — Resend API (100 emails/day free, needs a verified domain for arbitrary recipients)\n' +
+                  'OPSMESH_EMAIL_PROVIDER=resend\n' +
+                  'OPSMESH_EMAIL_API_KEY=re_...\n\n' +
+                  '# Both options also need:\n' +
+                  'OPSMESH_EMAIL_KILL_SWITCH=false\n' +
+                  'OPSMESH_EMAIL_TEST_RECIPIENT=you@yourdomain.com   # demo-mode safety restriction\n' +
+                  'OPSMESH_WORKSPACE_SENDER_IDENTITY="Your Name <you@yourdomain.com>"' +
+                "</pre>" +
+              "</details>" +
+            "</div>" : "");
+
+          var btn = document.getElementById("email-test-btn");
+          if (btn) btn.addEventListener("click", function () { sendTestEmail(); });
+        }).catch(function (e) {
+          var box = document.getElementById("email-setup");
+          if (box) box.innerHTML = '<span class="badge danger">status unavailable</span> ' + ui.escape(e.message);
+        });
+      }
+
+      function sendTestEmail() {
+        var btn = document.getElementById("email-test-btn");
+        var out = document.getElementById("email-test-out");
+        var to = (document.getElementById("email-test-to") || {}).value || "";
+        if (!to.trim()) {
+          out.innerHTML = '<span class="badge warning">enter a recipient address</span>';
+          return;
+        }
+        btn.disabled = true; btn.textContent = "Sending…";
+        out.innerHTML = '<span class="text-dim"><span class="spinner"></span> Sending a real email through the configured provider…</span>';
+        api.post("/api/v1/email/test", { to: to.trim() }).then(function (r) {
+          btn.disabled = false; btn.textContent = "Send test";
+          if (r.status === "sent") {
+            out.innerHTML = '<div class="notice success"><div><strong>Delivered.</strong> Real email sent to <code>' +
+              ui.escape(r.to) + '</code> via ' + ui.escape(r.provider) + ' (message id <code>' +
+              ui.escape(String(r.message_id || "")) + '</code>). Check the inbox — this is the exact path production leads use.</div></div>';
+          } else if (r.status === "simulated") {
+            out.innerHTML = '<div class="notice warning"><div><strong>Simulated only.</strong> The provider is a mock — nothing left the server. ' +
+              (r.reason || "") + "</div></div>";
+          } else {
+            out.innerHTML = '<div class="notice warning"><div><strong>' + ui.escape(r.status || "?") + ".</strong> " + ui.escape(r.reason || "") + "</div></div>";
+          }
+        }).catch(function (e) {
+          btn.disabled = false; btn.textContent = "Send test";
+          var data = e.data || {};
+          out.innerHTML = '<div class="notice danger"><div><strong>Send failed — exact provider response:</strong><br><code>' +
+            ui.escape(data.error || e.message) + '</code>' +
+            ((data.guidance || []).length ? '<br><span style="font-size:12px;">Next steps: ' +
+              ui.escape(data.guidance.join(" ")) + "</span>" : "") + "</div></div>";
+        });
       }
 
       // --- Connect-your-website panels ---

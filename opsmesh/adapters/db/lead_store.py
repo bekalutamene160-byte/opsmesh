@@ -163,7 +163,8 @@ class DatabaseLeadStore:
                     """UPDATE leads SET
                         workspace_id = ?, crm_lead_id = ?, company = ?,
                         contact_email = ?, contact_name = ?, industry = ?,
-                        employees = ?, website = ?, lead_type = ?, source = ?,
+                        employees = ?, website = ?, lead_type = ?, notes = ?,
+                        score = ?, source = ?,
                         source_submission_id = ?, source_ref = ?,
                         disposition = ?, disposition_reason = ?, updated_at = ?
                        WHERE id = ?""",
@@ -171,6 +172,8 @@ class DatabaseLeadStore:
                         lead.workspace_id, lead.crm_lead_id, lead.company,
                         lead.contact_email, lead.contact_name, lead.industry,
                         lead.employees, lead.website, lead.lead_type,
+                        lead.notes,
+                        lead.score,
                         lead.source.value if hasattr(lead.source, "value") else str(lead.source),
                         lead.source_submission_id,
                         lead.source_ref,
@@ -184,14 +187,17 @@ class DatabaseLeadStore:
                 await conn.execute(
                     """INSERT INTO leads (
                         id, workspace_id, crm_lead_id, company, contact_email,
-                        contact_name, industry, employees, website, lead_type, source,
+                        contact_name, industry, employees, website, lead_type,
+                        notes, score, source,
                         source_submission_id, source_ref, disposition, disposition_reason,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         lead.id, lead.workspace_id, lead.crm_lead_id, lead.company,
                         lead.contact_email, lead.contact_name, lead.industry,
                         lead.employees, lead.website, lead.lead_type,
+                        lead.notes,
+                        lead.score,
                         lead.source.value if hasattr(lead.source, "value") else str(lead.source),
                         lead.source_submission_id,
                         lead.source_ref,
@@ -207,7 +213,8 @@ class DatabaseLeadStore:
         async with get_connection() as conn:
             cursor = await conn.execute(
                 "SELECT id, workspace_id, crm_lead_id, company, contact_email, "
-                "contact_name, industry, employees, website, lead_type, source, "
+                "contact_name, industry, employees, website, lead_type, notes, "
+                "score, source, "
                 "source_submission_id, source_ref, disposition, disposition_reason, "
                 "created_at, updated_at "
                 "FROM leads WHERE id = ? AND workspace_id = ?",
@@ -240,7 +247,8 @@ class DatabaseLeadStore:
             # Get the page
             cursor = await conn.execute(
                 "SELECT id, workspace_id, crm_lead_id, company, contact_email, "
-                "contact_name, industry, employees, website, lead_type, source, "
+                "contact_name, industry, employees, website, lead_type, notes, "
+                "score, source, "
                 "source_submission_id, source_ref, disposition, disposition_reason, "
                 "created_at, updated_at "
                 "FROM leads WHERE workspace_id = ? "
@@ -281,7 +289,8 @@ class DatabaseLeadStore:
         async with get_connection() as conn:
             cursor = await conn.execute(
                 "SELECT id, workspace_id, crm_lead_id, company, contact_email, "
-                "contact_name, industry, employees, website, lead_type, source, "
+                "contact_name, industry, employees, website, lead_type, notes, "
+                "score, source, "
                 "source_submission_id, source_ref, disposition, disposition_reason, "
                 "created_at, updated_at "
                 "FROM leads WHERE workspace_id = ? AND source_submission_id = ?",
@@ -301,7 +310,7 @@ class DatabaseLeadStore:
 
 
 def _row_to_lead(row) -> Lead:
-    """Convert a DB row (17 columns) to a Lead Pydantic model.
+    """Convert a DB row (19 columns) to a Lead Pydantic model.
 
     Handles datetime parsing from ISO strings.
     """
@@ -326,13 +335,15 @@ def _row_to_lead(row) -> Lead:
         employees=row[7],
         website=row[8],
         lead_type=row[9] or "company",
-        source=LeadSource(row[10]),
-        source_submission_id=row[11],
-        source_ref=row[12],
-        disposition=LeadDisposition(row[13]),
-        disposition_reason=row[14],
-        created_at=_parse_dt(row[15]),
-        updated_at=_parse_dt(row[16]),
+        notes=row[10],
+        score=row[11],
+        source=LeadSource(row[12]),
+        source_submission_id=row[13],
+        source_ref=row[14],
+        disposition=LeadDisposition(row[15]),
+        disposition_reason=row[16],
+        created_at=_parse_dt(row[17]),
+        updated_at=_parse_dt(row[18]),
     )
 
 

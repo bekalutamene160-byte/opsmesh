@@ -102,17 +102,9 @@ async def _seed(with_runs: bool) -> None:
         sup = build_in_process_supervisor(
             settings=settings, store=store, approval_gate=gate, lead_store=lead_store,
         )
-        # Deterministic default reply for the mock LLM (no fixtures registered
-        # for the seed prompts). Specialists fall back to it gracefully.
-        try:
-            research_spec = sup.specialists.get("researching")
-            if research_spec and hasattr(research_spec.llm, "set_default_response"):
-                research_spec.llm.set_default_response(
-                    '{"summary": "Company operates in its stated industry with an active web presence.", '
-                    '"sufficient_for_qualification": true}'
-                )
-        except Exception:
-            pass
+        # OpsMesh 2.2: the demo default response is now installed by
+        # build_specialists itself (see opsmesh/specialists/__init__.py), so
+        # seeding no longer needs to set a research-only default here.
         processed = 0
         while True:
             job = await queue.claim("seed_worker")

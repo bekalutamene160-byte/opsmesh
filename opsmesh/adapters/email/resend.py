@@ -56,6 +56,10 @@ class ResendEmailProvider:
     Uses httpx to call Resend's API.
     """
 
+    # OpsMesh 2.2: SendingSpecialist + the demo-mode guard check this flag to
+    # tell real-delivery providers apart from simulations (mock has no flag).
+    REAL_DELIVERY = True
+
     def __init__(self, api_key: str):
         self.api_key = api_key
         self._client: Optional[httpx.AsyncClient] = None

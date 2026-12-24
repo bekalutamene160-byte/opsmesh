@@ -267,7 +267,7 @@ def _build_default_worker() -> "Worker":
     from opsmesh.adapters.provider_factory import (
         create_llm_provider,
         create_research_provider,
-        create_email_provider,
+        create_email_provider_safe,
         create_crm_provider,
     )
     from opsmesh.adapters.db.sqlite_state_store import SQLiteStateStore
@@ -303,9 +303,11 @@ def _build_default_worker() -> "Worker":
         queue = InMemoryJobQueue()
 
     # 3. Create real providers (LLM + research + email + CRM)
+    # OpsMesh 2.2: fail-soft email provider (misconfig → mock + warning,
+    # never a crashed worker; /api/v1/email/status tells the operator).
     llm = create_llm_provider(settings)
     research = create_research_provider(settings)
-    email = create_email_provider(settings)
+    email = create_email_provider_safe(settings)
     crm = create_crm_provider(settings)
     lead_store = create_lead_store()
 
@@ -356,9 +358,29 @@ def _build_default_worker() -> "Worker":
     # 7. Build real specialists (includes sending + crm_updating), wired to
     #    the gateway + lead_store + outbox so they load REAL lead data and
     #    enqueue CRM ops through the outbox.
+    # OpsMesh 2.2 fix: also wire the DURABLE activity stores (SentEmailStore +
+    # LeadHistoryStore) so worker-side sends/events are visible in the
+    # Activity tab and /api/v1/stats — previously only the in-process worker
+    # path logged them, so a separate worker service (e.g. Render worker)
+    # silently produced no send records.
+    from opsmesh.sent_email_store import InMemorySentEmailStore
+    from opsmesh.lead_history_store import InMemoryLeadHistoryStore
+    from opsmesh.adapters.db.connection import get_db_backend as _get_backend
+    _backend = _get_backend()
+    if _backend in ("sqlite", "postgres"):
+        from opsmesh.adapters.db.sqlite_activity_stores import (
+            SQLiteSentEmailStore, SQLiteLeadHistoryStore,
+        )
+        sent_email_store = SQLiteSentEmailStore()
+        history_store = SQLiteLeadHistoryStore()
+    else:
+        sent_email_store = InMemorySentEmailStore()
+        history_store = InMemoryLeadHistoryStore()
     specialists = build_specialists(
         llm=llm, settings=settings, research=research,
         email_provider=email, crm_provider=crm, lead_store=lead_store,
+        sent_email_store=sent_email_store,
+        history_store=history_store,
         gateway=gateway, outbox_store=outbox_store, memory_service=memory_service,
     )
 
@@ -486,7 +508,7 @@ def build_in_process_supervisor(settings, store, approval_gate, lead_store,
     from opsmesh.adapters.provider_factory import (
         create_llm_provider,
         create_research_provider,
-        create_email_provider,
+        create_email_provider_safe,
         create_crm_provider,
     )
     from opsmesh.specialists import build_specialists
@@ -494,7 +516,11 @@ def build_in_process_supervisor(settings, store, approval_gate, lead_store,
 
     llm = create_llm_provider(settings)
     research = create_research_provider(settings)
-    email = create_email_provider(settings)
+    # OpsMesh 2.2: fail-soft — a misconfigured real provider (e.g.
+    # provider=resend without the API key) falls back to the mock with a loud
+    # warning instead of crashing the server at boot. /api/v1/email/status
+    # surfaces exactly what is missing so the operator can fix it.
+    email = create_email_provider_safe(settings)
     crm = create_crm_provider(settings)
 
     # Stage B Phase 2 (P0-1): build the ToolGateway wired to the email + CRM

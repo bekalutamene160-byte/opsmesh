@@ -3,19 +3,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OPSMESH -- Overview</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=8">
+  <title>OpsMesh — Overview</title>
+  <link rel="stylesheet" href="/ui/css/app.css?v=9">
 </head>
 <body>
   <div id="root">
     <div style="padding: 40px; text-align: center; color: #9aa3b2; font-family: sans-serif;">
-      <p style="font-size: 18px;">Loading OPSMESH...</p>
-      <p style="font-size: 13px; color: #6b7280;">If this persists, press F12 and check the Console for errors.</p>
+      <div class="skeleton" style="width:120px;height:18px;margin:0 auto 12px;"></div>
+      <p style="font-size: 14px;">Loading OpsMesh…</p>
     </div>
   </div>
 
-  <script src="/ui/js/app.js?v=8"></script>
-  <script src="/ui/js/shell.js?v=8"></script>
+  <script src="/ui/js/app.js?v=9"></script>
+  <script src="/ui/js/charts.js?v=9"></script>
+  <script src="/ui/js/shell.js?v=9"></script>
   <script>
     (async function () {
       try {
@@ -30,19 +31,36 @@
         "</div>" +
 
         '<div id="onboarding-hero" class="hero" style="display:none;"></div>' +
-
         '<div id="action-banner"></div>' +
+        '<div id="email-banner"></div>' +
 
         '<div id="metrics" class="stat-grid"></div>' +
 
-        '<div id="pending-card" class="card action-card">' +
-          '<h2>Pending approvals</h2>' +
-          '<div id="pending-approvals"></div>' +
+        '<div class="grid-2">' +
+          '<div class="card">' +
+            '<h2>Leads — last 14 days <span class="card-hint" id="leads-total-hint"></span></h2>' +
+            '<div id="leads-chart"></div>' +
+          "</div>" +
+          '<div class="card">' +
+            '<h2>Runs by state <span class="card-hint">live pipeline</span></h2>' +
+            '<div id="state-chart"></div>' +
+          "</div>" +
+        "</div>" +
+
+        '<div class="grid-2">' +
+          '<div class="card">' +
+            '<h2>Lead funnel <span class="card-hint">disposition lifecycle</span></h2>' +
+            '<div id="funnel-chart"></div>' +
+          "</div>" +
+          '<div class="card">' +
+            '<h2>Lead sources <span class="card-hint">accepted vs rejected</span></h2>' +
+            '<div id="sources-chart"></div>' +
+          "</div>" +
         "</div>" +
 
         '<div class="card">' +
-          '<h2>Runs by state</h2>' +
-          '<div id="state-chart"></div>' +
+          '<h2>Pending approvals <span class="card-hint">human-in-the-loop gates</span></h2>' +
+          '<div id="pending-approvals"></div>' +
         "</div>" +
 
         '<div class="card">' +
@@ -59,22 +77,22 @@
 
       const ui = OPSMESH.ui;
       const api = OPSMESH.api;
+      const charts = OPSMESH.charts;
 
       // --- Onboarding hero (first-run, dismissible) ---
-      // A concise SaaS-style intro: what OPSMESH is + the 3-step flow.
-      // Hidden once dismissed (localStorage) or once the user has runs.
       (function renderHero() {
         if (localStorage.getItem("opsmesh_intro_dismissed") === "1") return;
-        document.getElementById("onboarding-hero").style.display = "";
-        document.getElementById("onboarding-hero").innerHTML =
+        const hero = document.getElementById("onboarding-hero");
+        hero.style.display = "";
+        hero.innerHTML =
           '<div class="hero-inner">' +
             '<div class="hero-eyebrow">Evidence-aware B2B sales agent</div>' +
             '<h2 class="hero-title">Research, draft, and send outreach — with a human approving every email.</h2>' +
-            '<p class="hero-sub">OPSMESH researches each lead, qualifies it, drafts a personalized email, then pauses for your approval before anything sends. Every action is logged, every send is gated, every claim is checked.</p>' +
+            '<p class="hero-sub">OpsMesh researches each lead, qualifies it, drafts a personalized email, then pauses for your approval before anything sends. Every action is logged, every send is gated, every claim is checked.</p>' +
             '<div class="hero-steps">' +
               '<div class="hero-step"><span class="hero-step-num">1</span><div><strong>Create a lead</strong><br><span class="hero-step-sub">Manual, webhook, or embed widget</span></div></div>' +
               '<div class="hero-step"><span class="hero-step-num">2</span><div><strong>Review the draft</strong><br><span class="hero-step-sub">Approve, reject, or request changes at Gate 2</span></div></div>' +
-              '<div class="hero-step"><span class="hero-step-num">3</span><div><strong>Email sends + CRM sync</strong><br><span class="hero-step-sub">Resend + HubSpot, fully audited</span></div></div>' +
+              '<div class="hero-step"><span class="hero-step-num">3</span><div><strong>Email sends + CRM sync</strong><br><span class="hero-step-sub">SMTP/Resend + HubSpot, fully audited</span></div></div>' +
             '</div>' +
             '<div class="hero-actions">' +
               '<a class="btn primary" href="/ui/leads.html">Create your first lead &rarr;</a>' +
@@ -84,7 +102,7 @@
           '</div>';
         document.getElementById("hero-dismiss").addEventListener("click", function () {
           localStorage.setItem("opsmesh_intro_dismissed", "1");
-          document.getElementById("onboarding-hero").style.display = "none";
+          hero.style.display = "none";
         });
       })();
 
@@ -93,152 +111,252 @@
       ui.showLoading("#dlq");
       ui.showLoading("#metrics");
 
-      try {
-        const dash = await api.get("/api/v1/dashboard");
-        const m = dash.metrics || {};
+      // Fire both requests in parallel.
+      const [dash, stats] = await Promise.all([
+        api.get("/api/v1/dashboard").catch(function () { return null; }),
+        api.get("/api/v1/stats").catch(function () { return null; }),
+      ]);
+      if (!dash && !stats) {
+        ui.showError("#recent-runs", "Could not load dashboard data — is the server up?");
+        return;
+      }
+      const m = (dash && dash.metrics) || {};
 
-        document.getElementById("generated-at").textContent =
-          "Generated " + ui.relativeTime(m.generated_at);
+      document.getElementById("generated-at").textContent =
+        "Generated " + ui.relativeTime(stats ? stats.generated_at : m.generated_at);
 
-        // Enhanced metrics with token usage
-        var successRate = m.runs ? (m.runs.success_rate * 100).toFixed(1) : "0.0";
-        var successCls = parseFloat(successRate) >= 80 ? "success" : parseFloat(successRate) >= 50 ? "warning" : "danger";
-        var costUsd = m.cost ? (m.cost.total_usd_24h || 0) : 0;
+      // ---- KPI tiles (animated count-up, real values) ----
+      var leadsStats = (stats && stats.leads) || {};
+      var emailStats = (stats && stats.emails) || {};
+      var successRate = m.runs ? (m.runs.success_rate * 100) : 0;
+      var costUsd = m.cost ? (m.cost.total_usd_24h || 0) : 0;
 
-        document.getElementById("metrics").innerHTML = [] +
-          stat("Runs (24h)", m.runs ? m.runs.total_24h : 0, "info") +
-          stat("Success rate", successRate + "%", successCls) +
-          stat("Cost (24h)", "$" + costUsd.toFixed(6), "warning",
-               m.runs ? m.runs.succeeded_24h + " sent / " + m.runs.failed_24h + " failed" : "") +
-          stat("p95 latency", m.runs ? (m.runs.p95_latency_ms || 0).toFixed(0) + " ms" : "0 ms", "info") +
-          stat("Queue depth", m.queue ? m.queue.depth : 0, "info") +
-          stat("DLQ depth", m.queue ? m.queue.dlq_depth : 0, "danger") +
-          stat("Pending approvals", m.approvals ? m.approvals.pending_count : 0, "warning") +
-          stat("LLM errors", m.providers && m.providers.llm
-            ? (m.providers.llm.error_rate * 100).toFixed(1) + "%"
-            : "0.0%", "info");
+      document.getElementById("metrics").innerHTML = [] +
+        stat("Leads", leadsStats.total || 0, "info",
+             (leadsStats.contacted || 0) + " contacted · " +
+             ((leadsStats.conversion_rate * 100) || 0).toFixed(1) + "% conversion", true) +
+        stat("Runs (24h)", m.runs ? m.runs.total_24h : 0, "info",
+             m.runs ? m.runs.succeeded_24h + " sent / " + m.runs.failed_24h + " failed" : "") +
+        stat("Success rate", successRate.toFixed(1) + "%",
+             successRate >= 80 ? "success" : successRate >= 50 ? "warning" : "danger") +
+        stat("Emails sent", emailStats.sent || 0, "success",
+             (emailStats.skipped || 0) + " skipped · " + (emailStats.failed || 0) + " failed", true) +
+        stat("Cost (24h)", "$" + costUsd.toFixed(4), "warning") +
+        stat("Queue depth", m.queue ? m.queue.depth : 0, "info") +
+        stat("DLQ depth", m.queue ? m.queue.dlq_depth : 0, m.queue && m.queue.dlq_depth ? "danger" : "info") +
+        stat("Pending approvals", m.approvals ? m.approvals.pending_count : 0, "warning") +
+        stat("LLM errors", m.providers && m.providers.llm
+          ? (m.providers.llm.error_rate * 100).toFixed(1) + "%" : "0.0%", "info");
 
-        // Stage B Phase 7: runs-by-state bar chart (inline SVG, no library).
-        renderStateChart(dash.recent_runs || []);
+      // count-up animation on numeric tiles
+      document.querySelectorAll('#metrics .stat[data-count]').forEach(function (tile) {
+        var val = parseFloat(tile.getAttribute("data-count"));
+        var suffix = tile.getAttribute("data-suffix") || "";
+        var decimals = String(val).indexOf(".") >= 0 ? 1 : 0;
+        var valueEl = tile.querySelector(".value");
+        if (!valueEl) return;
+        valueEl.textContent = "0" + suffix;
+        charts.countUp(valueEl, val, { decimals: decimals, suffix: suffix });
+      });
 
-        // Recent runs with token + cost display
-        const runs = dash.recent_runs || [];
-        if (runs.length === 0) {
-          ui.showEmpty("#recent-runs", "No runs yet",
-            "Create a lead or connect a Tally form to start.");
-        } else {
-          document.getElementById("recent-runs").innerHTML =
-            '<div class="table-wrap"><table>' +
-            "<thead><tr><th>Run</th><th>Lead</th><th>State</th><th>Cost</th><th>Updated</th><th>Error</th></tr></thead>" +
-            "<tbody>" + runs.map(function (r) {
-              return "<tr onclick=\"window.location.href='/ui/runs.html?id=" + encodeURIComponent(r.run_id) + "'\">" +
-                "<td><code>" + ui.escape(r.run_id) + "</code></td>" +
-                "<td><code>" + ui.escape(r.lead_id) + "</code></td>" +
-                "<td>" + ui.stateBadge(r.state) + "</td>" +
-                "<td>$" + (r.cost_usd || 0).toFixed(6) + "</td>" +
-                "<td>" + ui.relativeTime(r.updated_at) + "</td>" +
-                "<td>" + (r.last_error
-                  ? '<span style="color: var(--danger); font-size: 12px;">' + ui.escape(r.last_error.slice(0, 50)) + "...</span>"
-                  : '<span style="color: var(--text-mute);">--</span>') + "</td>" +
-                "</tr>";
-            }).join("") + "</tbody></table></div>";
-        }
+      // ---- Email-mode banner (the honest "why did my email not send" surface) ----
+      renderEmailBanner();
 
-        // Pending approvals -- promoted to the top + action banner.
-        // The banner is a prominent CTA so the operator cannot miss that a
-        // human decision is blocking the run. The card below shows the
-        // subject inline so they can triage without clicking each row.
-        const pending = dash.pending_approvals || [];
-        const bannerEl = document.getElementById("action-banner");
-        const pendingCard = document.getElementById("pending-card");
-        if (pending.length === 0) {
-          bannerEl.innerHTML = "";
-          pendingCard.style.display = "none";
-        } else {
-          pendingCard.style.display = "";
-          bannerEl.innerHTML =
-            '<div class="action-banner">' +
-              '<div class="action-banner-icon">' +
-                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' +
-              '</div>' +
-              '<div class="action-banner-text">' +
-                '<div class="action-banner-title">' + pending.length + ' approval' + (pending.length === 1 ? '' : 's') + ' waiting for your decision</div>' +
-                '<div class="action-banner-sub">The run is paused until you approve or reject the drafted email.</div>' +
-              '</div>' +
-              '<a class="btn primary" href="/ui/approvals.html">Review now &rarr;</a>' +
-            '</div>';
-
-          document.getElementById("pending-approvals").innerHTML =
-            '<div class="table-wrap"><table>' +
-            "<thead><tr><th>Gate</th><th>Subject / Summary</th><th>Recipient</th><th>Run</th><th>Updated</th><th></th></tr></thead>" +
-            "<tbody>" + pending.map(function (r) {
-              var gate = r.gate || (r.state === "awaiting_approval" ? "Gate 2" : "Gate 1");
-              var gateCls = r.state === "awaiting_approval" ? "warning" : "info";
-              var subj = r.draft_subject || r.summary || '<span class="text-mute">—</span>';
-              var recip = r.draft_recipient || r.recipient || '<span class="text-mute">—</span>';
-              return "<tr onclick=\"window.location.href='/ui/approvals.html?id=" + encodeURIComponent(r.pending_approval_id) + "'\">" +
-                "<td><span class='badge " + gateCls + "'>" + ui.escape(gate) + "</span></td>" +
-                "<td><strong>" + ui.escape(subj) + "</strong></td>" +
-                "<td><code>" + ui.escape(recip) + "</code></td>" +
-                "<td><code>" + ui.escape(r.run_id) + "</code></td>" +
-                "<td>" + ui.relativeTime(r.updated_at) + "</td>" +
-                "<td><a class='btn small primary' href='/ui/approvals.html?id=" + encodeURIComponent(r.pending_approval_id) + "'>Review &rarr;</a></td>" +
-                "</tr>";
-            }).join("") + "</tbody></table></div>";
-        }
-
-        // DLQ
-        const dlq = dash.dlq_items || [];
-        if (dlq.length === 0) {
-          ui.showEmpty("#dlq", "No dead-lettered jobs");
-        } else {
-          document.getElementById("dlq").innerHTML =
-            '<div class="table-wrap"><table>' +
-            "<thead><tr><th>Job</th><th>Run</th><th>Attempts</th><th>Last error</th></tr></thead>" +
-            "<tbody>" + dlq.map(function (j) {
-              return "<tr><td><code>" + ui.escape(j.job_id) + "</code></td>" +
-                "<td><code>" + ui.escape(j.run_id || "--") + "</code></td>" +
-                "<td>" + (j.attempts || 0) + "</td>" +
-                "<td>" + ui.escape(j.last_error || "--") + "</td></tr>";
-            }).join("") + "</tbody></table></div>";
-        }
-      } catch (e) {
-        ui.showError("#recent-runs", e.message);
-        ui.toast("Failed to load: " + e.message, "danger");
+      // ---- Leads per-day area chart (REAL /api/v1/stats data) ----
+      if (stats && stats.leads && stats.leads.per_day) {
+        document.getElementById("leads-total-hint").textContent =
+          (stats.leads.total || 0) + " total";
+        charts.area("#leads-chart",
+          stats.leads.per_day.map(function (d) {
+            return {
+              label: d.date ? d.date.slice(5) : "",
+              value: d.count,
+              tooltip: d.date + ": " + d.count + " lead" + (d.count === 1 ? "" : "s"),
+            };
+          }),
+          { color: charts.COLORS.primary });
       }
 
-      function stat(label, value, kind, sub) {
-        return '<div class="stat"><div class="label">' + ui.escape(label) + "</div>" +
-          '<div class="value ' + (kind || "") + '">' + ui.escape(value) + "</div>" +
+      // ---- Runs by state donut ----
+      var stateItems = [];
+      if (stats && stats.runs && stats.runs.by_state) {
+        var order = ["sent", "failed", "awaiting_approval", "awaiting_evidence_review",
+                     "send_unknown", "rejected", "researching", "qualifying", "drafting",
+                     "critic", "sending", "crm_updating", "new", "stopped_by_user",
+                     "approval_expired", "evidence_provided"];
+        var stateColors = {
+          sent: charts.COLORS.success, failed: charts.COLORS.danger,
+          rejected: charts.COLORS.danger,
+          awaiting_approval: charts.COLORS.warning, awaiting_evidence_review: charts.COLORS.warning,
+          send_unknown: charts.COLORS.warning,
+          researching: charts.COLORS.info, qualifying: charts.COLORS.info,
+          drafting: charts.COLORS.info, critic: charts.COLORS.info,
+          sending: charts.COLORS.primary2, crm_updating: charts.COLORS.purple,
+          new: charts.COLORS.neutral, stopped_by_user: charts.COLORS.neutral,
+          approval_expired: charts.COLORS.neutral, evidence_provided: charts.COLORS.primary2,
+        };
+        order.forEach(function (s) {
+          var v = stats.runs.by_state[s] || 0;
+          if (v > 0) stateItems.push({ label: s, value: v, color: stateColors[s] });
+        });
+        // any state not in the ordered list
+        Object.keys(stats.runs.by_state).forEach(function (s) {
+          if (!order.includes(s) && stats.runs.by_state[s] > 0) {
+            stateItems.push({ label: s, value: stats.runs.by_state[s] });
+          }
+        });
+      }
+      charts.donut("#state-chart", stateItems, { centerLabel: "runs" });
+
+      // ---- Lead funnel (disposition lifecycle) ----
+      if (stats && stats.leads && stats.leads.by_disposition) {
+        var d = stats.leads.by_disposition;
+        var funnelDefs = [
+          { label: "New leads", key: "new", color: charts.COLORS.primary },
+          { label: "Researched", key: "researching", color: charts.COLORS.info },
+          { label: "Qualified", key: "qualified", color: charts.COLORS.primary2 },
+          { label: "Contacted (email sent)", key: "contacted", color: charts.COLORS.success },
+          { label: "Disqualified", key: "disqualified", color: charts.COLORS.neutral },
+          { label: "Rejected / stopped", key: "rejected", color: charts.COLORS.danger },
+          { label: "Failed", key: "failed", color: charts.COLORS.danger },
+        ];
+        charts.funnel("#funnel-chart",
+          funnelDefs.map(function (f) {
+            return { label: f.label, value: d[f.key] || 0, color: f.color };
+          }).filter(function (f) { return f.value > 0; }),
+          { emptyText: "No leads yet — create one on the Leads page." });
+      }
+
+      // ---- Sources bars (accepted + duplicates) ----
+      if (stats && stats.sources) {
+        charts.bars("#sources-chart",
+          stats.sources.map(function (s) {
+            return {
+              label: s.name,
+              value: s.accepted,
+              tooltip: s.name + ": " + s.accepted + " accepted · " +
+                       s.duplicate + " dup · " + s.rejected + " rejected" +
+                       (s.enabled ? "" : " (disabled)"),
+              color: s.enabled ? charts.COLORS.primary : charts.COLORS.neutral,
+            };
+          }),
+          { emptyText: "No lead sources yet — create one in Integrations." });
+      }
+
+      // ---- Recent runs (full error visible via title tooltip) ----
+      const runs = (dash && dash.recent_runs) || [];
+      if (runs.length === 0) {
+        ui.showEmpty("#recent-runs", "No runs yet",
+          "Create a lead or connect a lead source to start the pipeline.");
+      } else {
+        document.getElementById("recent-runs").innerHTML =
+          '<div class="table-wrap"><table>' +
+          "<thead><tr><th>Run</th><th>Lead</th><th>State</th><th>Cost</th><th>Updated</th><th>Error</th></tr></thead>" +
+          "<tbody>" + runs.map(function (r) {
+            var errCell = r.last_error
+              ? '<span class="text-dim" style="color: var(--danger); font-size: 12px; cursor: help;" title="' +
+                ui.escape(r.last_error) + '">' + ui.escape(r.last_error.slice(0, 60)) + "…</span>"
+              : '<span class="text-mute">--</span>';
+            return "<tr onclick=\"window.location.href='/ui/runs.html?id=" + encodeURIComponent(r.run_id) + "'\">" +
+              "<td><code>" + ui.escape(r.run_id) + "</code></td>" +
+              "<td><code>" + ui.escape(r.lead_id) + "</code></td>" +
+              "<td>" + ui.stateBadge(r.state) + "</td>" +
+              "<td>$" + (r.cost_usd || 0).toFixed(6) + "</td>" +
+              "<td>" + ui.relativeTime(r.updated_at) + "</td>" +
+              "<td>" + errCell + "</td>" +
+              "</tr>";
+          }).join("") + "</tbody></table></div>";
+      }
+
+      // ---- Pending approvals banner + card ----
+      const pending = (dash && dash.pending_approvals) || [];
+      const bannerEl = document.getElementById("action-banner");
+      if (pending.length === 0) {
+        bannerEl.innerHTML = "";
+      } else {
+        bannerEl.innerHTML =
+          '<div class="action-banner">' +
+            '<div class="action-banner-icon">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' +
+            '</div>' +
+            '<div class="action-banner-text">' +
+              '<div class="action-banner-title">' + pending.length + ' approval' + (pending.length === 1 ? '' : 's') + ' waiting for your decision</div>' +
+              '<div class="action-banner-sub">The run is paused until you approve or reject the drafted email.</div>' +
+            '</div>' +
+            '<a class="btn primary" href="/ui/approvals.html">Review now &rarr;</a>' +
+          '</div>';
+
+        document.getElementById("pending-approvals").innerHTML =
+          '<div class="table-wrap"><table>' +
+          "<thead><tr><th>Gate</th><th>Subject / Summary</th><th>Recipient</th><th>Run</th><th>Updated</th><th></th></tr></thead>" +
+          "<tbody>" + pending.map(function (r) {
+            var gate = r.gate || (r.state === "awaiting_approval" ? "Gate 2" : "Gate 1");
+            var gateCls = r.state === "awaiting_approval" ? "warning" : "info";
+            var subj = r.draft_subject || r.summary || '<span class="text-mute">—</span>';
+            var recip = r.draft_recipient || r.recipient || '<span class="text-mute">—</span>';
+            return "<tr onclick=\"window.location.href='/ui/approvals.html?id=" + encodeURIComponent(r.pending_approval_id) + "'\">" +
+              "<td><span class='badge " + gateCls + "'>" + ui.escape(gate) + "</span></td>" +
+              "<td><strong>" + ui.escape(subj) + "</strong></td>" +
+              "<td><code>" + ui.escape(recip) + "</code></td>" +
+              "<td><code>" + ui.escape(r.run_id) + "</code></td>" +
+              "<td>" + ui.relativeTime(r.updated_at) + "</td>" +
+              "<td><a class='btn small primary' href='/ui/approvals.html?id=" + encodeURIComponent(r.pending_approval_id) + "'>Review &rarr;</a></td>" +
+              "</tr>";
+          }).join("") + "</tbody></table></div>";
+      }
+
+      // ---- DLQ ----
+      const dlq = (dash && dash.dlq_items) || [];
+      if (dlq.length === 0) {
+        ui.showEmpty("#dlq", "No dead-lettered jobs");
+      } else {
+        document.getElementById("dlq").innerHTML =
+          '<div class="table-wrap"><table>' +
+          "<thead><tr><th>Job</th><th>Run</th><th>Attempts</th><th>Last error</th></tr></thead>" +
+          "<tbody>" + dlq.map(function (j) {
+            return "<tr><td><code>" + ui.escape(j.job_id) + "</code></td>" +
+              "<td><code>" + ui.escape(j.run_id || "--") + "</code></td>" +
+              "<td>" + (j.attempts || 0) + "</td>" +
+              "<td>" + ui.escape(j.last_error || "--") + "</td></tr>";
+          }).join("") + "</tbody></table></div>";
+      }
+
+      function stat(label, value, kind, sub, countable) {
+        var numeric = typeof value === "number";
+        var dataAttrs = (countable && numeric)
+          ? ' data-count="' + value + '" data-suffix=""'
+          : "";
+        return '<div class="stat"' + dataAttrs + '><div class="label">' + ui.escape(label) + "</div>" +
+          '<div class="value ' + (kind || "") + '">' + ui.escape(String(value)) + "</div>" +
           (sub ? '<div class="sub">' + ui.escape(sub) + "</div>" : "") + "</div>";
       }
 
-      // Stage B Phase 7: runs-by-state horizontal bar chart (inline SVG).
-      function renderStateChart(runs) {
-        var el = document.getElementById("state-chart");
+      function renderEmailBanner() {
+        var el = document.getElementById("email-banner");
         if (!el) return;
-        var counts = {};
-        runs.forEach(function (r) {
-          var s = r.state || "unknown";
-          counts[s] = (counts[s] || 0) + 1;
-        });
-        var states = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; });
-        if (states.length === 0) {
-          el.innerHTML = '<div class="empty" style="padding: 24px; color: var(--text-mute);">No runs to chart yet.</div>';
-          return;
-        }
-        var max = Math.max.apply(null, states.map(function (s) { return counts[s]; }));
-        var barColor = { sent: "#34d399", failed: "#f87171", awaiting_approval: "#fbbf24", awaiting_evidence_review: "#fbbf24", send_unknown: "#fbbf24", rejected: "#f87171", researching: "#60a5fa", qualifying: "#60a5fa", drafting: "#60a5fa", critic: "#60a5fa" };
-        var rows = states.map(function (s) {
-          var w = Math.round((counts[s] / max) * 100);
-          var color = barColor[s] || "#9aa3b2";
-          return '<div class="chart-row">' +
-            '<div class="chart-label">' + ui.escape(s) + '</div>' +
-            '<div class="chart-track"><div class="chart-bar" style="width:' + w + '%; background:' + color + ';"></div></div>' +
-            '<div class="chart-count">' + counts[s] + '</div>' +
-          '</div>';
-        }).join("");
-        el.innerHTML = '<div class="chart">' + rows + '</div>';
+        api.get("/api/v1/email/status").then(function (st) {
+          if (!st) { el.innerHTML = ""; return; }
+          if (st.real_delivery && !st.kill_switch) {
+            el.innerHTML =
+              '<div class="notice success">' +
+                '<div><strong>Email is LIVE</strong> — real delivery via ' + ui.escape(st.provider_effective) +
+                ". Last send: " + (st.last_send ? ui.escape(st.last_send.status) + " → " + ui.escape(st.last_send.recipient) : "none yet") + ".</div>" +
+                '<a class="btn small success" style="margin-left:auto;" href="/ui/integrations.html#email">Test send &rarr;</a>' +
+              "</div>";
+            return;
+          }
+          var why = st.kill_switch
+            ? "the kill switch is ON"
+            : (st.provider_effective === "mock"
+              ? "no real email provider is configured (mock mode)"
+              : "the demo-mode guard is active");
+          el.innerHTML =
+            '<div class="notice warning">' +
+              '<div><strong>Email is not being delivered for real</strong> — ' + why + ". " +
+              (st.last_send ? "Last attempted send: <code>" + ui.escape(st.last_send.status) + "</code>." : "") +
+              ' <a href="/ui/integrations.html#email">Enable real delivery &rarr;</a></div>' +
+            "</div>";
+        }).catch(function () { el.innerHTML = ""; });
       }
       } catch (err) {
         document.getElementById("root").innerHTML =

@@ -363,6 +363,41 @@ def get_connection():
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# Runtime column migration for `leads` (OpsMesh 2.2.1)
+# ---------------------------------------------------------------------------
+# Databases created by older OPSMESH versions can be missing ANY of these
+# columns (each was introduced by a later release: lead_type in Stage B,
+# source_ref in 2.1, notes/score in 2.2). The schema script alone cannot
+# evolve an existing table (CREATE TABLE IF NOT EXISTS is a no-op when the
+# table exists), and its CREATE INDEX statements reference version-added
+# columns — so the columns must be added BEFORE the script runs.
+# SQLite ALTER ADD COLUMN cannot carry PRIMARY KEY/UNIQUE constraints, and
+# NOT NULL requires a DEFAULT; the definitions below are therefore
+# permissive (the defaults satisfy NOT NULL; the application layer always
+# supplies real values on insert). Keep in sync with the `leads` table in
+# schema.py.
+_LEADS_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("workspace_id", "TEXT NOT NULL DEFAULT ''"),
+    ("lead_id", "TEXT NOT NULL DEFAULT ''"),
+    ("company_name", "TEXT"),
+    ("contact_email", "TEXT"),
+    ("contact_name", "TEXT"),
+    ("phone", "TEXT"),
+    ("website", "TEXT"),
+    ("lead_type", "TEXT NOT NULL DEFAULT 'company'"),
+    ("notes", "TEXT"),
+    ("score", "INTEGER"),
+    ("source", "TEXT NOT NULL DEFAULT ''"),
+    ("source_submission_id", "TEXT"),
+    ("source_ref", "TEXT"),
+    ("disposition", "TEXT NOT NULL DEFAULT 'new'"),
+    ("disposition_reason", "TEXT"),
+    ("created_at", "TEXT NOT NULL DEFAULT ''"),
+    ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
 async def _init_sqlite_schema(database_path: str) -> None:
     """Run the SQLite schema (idempotent — CREATE TABLE IF NOT EXISTS).
 
@@ -371,49 +406,61 @@ async def _init_sqlite_schema(database_path: str) -> None:
     recreated. This fixes a bug where the `runs` table existed but `jobs`
     didn't (partial schema from a crash), causing "no such table: jobs".
 
-    OpsMesh 2.0 (lead sources): CREATE TABLE IF NOT EXISTS cannot ADD
-    COLUMNS to an existing table, so columns introduced by later versions
-    are appended via guarded ALTERs. "duplicate column name" errors mean
-    the DB is already migrated and are swallowed deliberately.
+    OpsMesh 2.2.1: the guarded column ALTERs run BEFORE the schema script,
+    not after. The schema script contains CREATE INDEX statements that
+    reference version-added columns (idx_leads_source_ref ON
+    leads(source_ref)); on a database created by an older OPSMESH version
+    those columns do not exist yet, so the index creation aborted the ENTIRE
+    script (sqlite3.OperationalError: no such column: source_ref) and the
+    application could not boot. Adding the columns first fixes startup on
+    pre-existing databases of every vintage; on a fresh DB the ALTERs fail
+    harmlessly (table not created yet) and are swallowed. "duplicate column
+    name" errors mean the DB is already migrated and are swallowed
+    deliberately.
     """
     async with aiosqlite.connect(database_path) as conn:
-        # Always run the full schema — CREATE TABLE IF NOT EXISTS is idempotent
+        # 1. Column migrations FIRST — the schema script's CREATE INDEX
+        #    statements reference these columns, so they must exist before
+        #    executescript runs. SQLite has no "ADD COLUMN IF NOT EXISTS",
+        #    so a failed ALTER is the signal that the column already exists
+        #    (or the table doesn't exist yet on a fresh DB) — try/except is
+        #    the idiom.
+        for _col, _decl in _LEADS_COLUMNS:
+            try:
+                await conn.execute(f"ALTER TABLE leads ADD COLUMN {_col} {_decl}")
+                await conn.commit()
+            except Exception:
+                pass  # column already exists, or table not created yet
+
+        # 2. Full schema — CREATE TABLE IF NOT EXISTS is idempotent, and the
+        #    index statements now find their columns present.
         from opsmesh.adapters.db.schema import SCHEMA_SQLITE
         await conn.executescript(SCHEMA_SQLITE)
         await conn.commit()
-
-        # Idempotent column migrations for tables created by older versions.
-        # SQLite has no "ADD COLUMN IF NOT EXISTS", so a failed ALTER is the
-        # signal that the column already exists — try/except is the idiom.
-        for _alter in (
-            "ALTER TABLE leads ADD COLUMN source_ref TEXT",
-        ):
-            try:
-                await conn.execute(_alter)
-                await conn.commit()
-            except Exception:
-                pass  # column already exists
 
 
 async def _init_pg_schema() -> None:
     """Run the Postgres schema (idempotent — CREATE TABLE IF NOT EXISTS)."""
     async with _PostgresConnectionContextManager() as conn:
+        # 1. Column migrations FIRST — same rationale as the SQLite path:
+        #    the schema's CREATE INDEX statements reference version-added
+        #    columns, so they must exist before the statements run. Postgres
+        #    supports ADD COLUMN IF NOT EXISTS natively.
+        for _col, _decl in _LEADS_COLUMNS:
+            try:
+                await conn.execute(
+                    f"ALTER TABLE leads ADD COLUMN IF NOT EXISTS {_col} {_decl}"
+                )
+                await conn.commit()
+            except Exception:
+                pass
+
+        # 2. Full schema — CREATE TABLE IF NOT EXISTS is idempotent.
         from opsmesh.adapters.db.schema import SCHEMA_POSTGRES
         for stmt in SCHEMA_POSTGRES:
             # Each statement is a single CREATE TABLE / CREATE INDEX
             await conn.execute(stmt)
         await conn.commit()
-
-        # Idempotent column migrations (same rationale as the SQLite ALTERs
-        # above; Postgres supports ADD COLUMN IF NOT EXISTS natively).
-        for _alter in (
-            "ALTER TABLE leads ADD COLUMN IF NOT EXISTS source_ref TEXT",
-        ):
-            try:
-                await conn.execute(_alter)
-                await conn.commit()
-            except Exception:
-                pass
 
 
 async def close_all() -> None:

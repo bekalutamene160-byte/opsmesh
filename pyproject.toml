@@ -1,8 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "opsmesh"
 version = "0.1.0"
 description = "OPSMESH — Evidence-aware, human-supervised B2B Lead-to-Opportunity Operations Agent"
 requires-python = ">=3.11"
+
+# Package discovery: auto-find every opsmesh.* package. opsmesh.static /
+# opsmesh.static.css / opsmesh.static.js hold data files (html/css/js, no
+# .py); declaring them via find avoids setuptools' "absent from packages
+# configuration" BuildBackendWarning during `pip install -e .`.
+[tool.setuptools.packages.find]
+include = ["opsmesh*"]
+
+[tool.setuptools.package-data]
+"opsmesh" = ["static/**/*", "eval/*.jsonl"]
 
 [tool.ruff]
 line-length = 100
@@ -21,6 +35,9 @@ disallow_untyped_defs = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# Silence pytest-asyncio's deprecation warning and pin the fixture loop
+# scope explicitly (future default will be "function").
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-ra --strict-markers"

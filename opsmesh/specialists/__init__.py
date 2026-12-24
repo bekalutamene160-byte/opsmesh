@@ -856,50 +856,77 @@ class SendingSpecialist:
                     detail=body[:500],
                 ))
 
+        # OpsMesh 2.2 ordering (fix for the "email sent failed" report):
+        #   1. kill switch        → skip (reason surfaced)
+        #   2. demo guard         → ONLY for real-delivery providers, and a
+        #                            misconfigured demo now SKIPS with guidance
+        #                            instead of killing the whole run
+        #   3. ToolGateway        → full Gate-2 approval enforcement (mock and
+        #                            real providers alike)
+        #   4. simulated path     → no gateway + mock/None provider
+        #   5. direct real send  → no gateway + real provider
+        _provider_is_real = bool(getattr(self.email_provider, "REAL_DELIVERY", False))
+
         # Check kill switch
         if self.settings is not None and getattr(self.settings, "email_kill_switch", True):
             logger.info("Email kill switch is ON -- skipping actual send")
             mock_id = f"mock_{run.run_id[:12]}"
             await _log("skipped", mock_id)
-            return {"status": "skipped", "message_id": mock_id}
+            return {
+                "status": "skipped",
+                "message_id": mock_id,
+                "reason": "OPSMESH_EMAIL_KILL_SWITCH=true — email delivery is disabled. "
+                          "Set it to false on Render (Environment) to enable real sends.",
+            }
 
         # Stage B Phase 1 (P0-3): demo-mode recipient restriction.
-        # In single_user_demo mode, real sends are restricted to the
-        # configured OPSMESH_EMAIL_TEST_RECIPIENT (Resend's verified test
-        # recipient). This prevents the demo from being an open email relay.
+        # In single_user_demo mode, REAL sends (resend/smtp) are restricted to
+        # the configured OPSMESH_EMAIL_TEST_RECIPIENT. This prevents the demo
+        # from being an open email relay. A simulated (mock) provider never
+        # leaves the process, so the guard does not apply to it.
+        #
+        # OpsMesh 2.2 fix: a misconfigured demo no longer kills the whole run
+        # (previously the run transitioned to FAILED and the lead was lost
+        # from the funnel). The send is now SKIPPED with an actionable reason;
+        # the run continues to CRM sync + SENT, and the reason is visible in
+        # the Activity tab + the dashboard email-mode banner.
         from opsmesh.config import is_demo_mode
-        if self.settings is not None and is_demo_mode(self.settings):
+        if self.settings is not None and _provider_is_real and is_demo_mode(self.settings):
             test_recipient = getattr(self.settings, "email_test_recipient", "")
-            if not test_recipient:
-                logger.warning(
-                    "Demo mode: email_test_recipient not configured — blocking send"
-                )
-                await _log("failed")
-                return {
-                    "status": "failed",
-                    "error": "Demo mode requires OPSMESH_EMAIL_TEST_RECIPIENT to be set",
-                }
             # Normalize for comparison (strip display-name + whitespace).
             def _bare(addr: str) -> str:
                 if "<" in addr and ">" in addr:
                     return addr.split("<", 1)[1].split(">", 1)[0].strip().lower()
                 return addr.strip().lower()
+
+            _demo_guidance = (
+                "Demo mode restricts real sends to OPSMESH_EMAIL_TEST_RECIPIENT. "
+                "Set it on Render (Environment → Add) to your own address, or go "
+                "fully live: verified sender domain + OPSMESH_EMAIL_KILL_SWITCH=false."
+            )
+            if not test_recipient:
+                logger.warning(
+                    "Demo mode: email_test_recipient not configured — skipping real send"
+                )
+                await _log("skipped_demo")
+                return {
+                    "status": "skipped",
+                    "message_id": None,
+                    "reason": "Demo mode needs OPSMESH_EMAIL_TEST_RECIPIENT — real email "
+                              "was NOT sent. " + _demo_guidance,
+                }
             if _bare(recipient) != _bare(test_recipient):
                 logger.warning(
                     f"Demo mode: recipient {recipient!r} != test recipient "
-                    f"{test_recipient!r} — blocking send"
+                    f"{test_recipient!r} — skipping real send"
                 )
-                await _log("failed")
+                await _log("skipped_demo")
                 return {
-                    "status": "failed",
-                    "error": "Demo mode restricts sends to the configured test recipient",
+                    "status": "skipped",
+                    "message_id": None,
+                    "reason": f"Demo mode only sends to {test_recipient} — real email "
+                              f"to {recipient} was NOT sent. " + _demo_guidance,
                 }
-
-        # Mock mode (no provider) -- logs a synthetic send.
-        if self.email_provider is None:
-            mock_id = f"mock_{run.run_id[:12]}"
-            await _log("sent", mock_id)
-            return {"status": "sent", "message_id": mock_id}
 
         # Stage B Phase 2 (P0-1): when the ToolGateway is wired, route the
         # real send through gateway.execute("send_email", ...). The gateway
@@ -911,9 +938,23 @@ class SendingSpecialist:
         if self.gateway is not None:
             return await self._send_via_gateway(run, recipient, from_address, subject, body, _log)
 
-        # Dev/test path (no gateway): direct provider call. The synthesized
-        # approval_id here is ONLY for the provider's audit trail — it does
-        # NOT authorize anything (the gateway is what enforces approval).
+        # Simulated path (no gateway + mock provider or no provider): logs a
+        # synthetic send. A simulated send never leaves the process, so this
+        # keeps the live demo pipeline green (research → qualify → draft →
+        # critic → send) end to end.
+        if self.email_provider is None or not _provider_is_real:
+            mock_id = f"mock_{run.run_id[:12]}"
+            await _log("sent", mock_id)
+            return {
+                "status": "sent",
+                "message_id": mock_id,
+                "simulated": True,
+            }
+
+        # Dev/test path (no gateway, real provider): direct provider call.
+        # The synthesized approval_id here is ONLY for the provider's audit
+        # trail — it does NOT authorize anything (the gateway is what
+        # enforces approval).
         try:
             from opsmesh.adapters.email.base import EmailMessage
 
@@ -1192,6 +1233,22 @@ def build_specialists(
     Pass memory_service (OpsMesh 2.0) so DraftSpecialist retrieves the
     per-lead relationship memory into its prompt.
     """
+    # OpsMesh 2.2: when the app runs as a LIVE server on the mock LLM
+    # (OPSMESH_LLM_PROVIDER unset / =mock — e.g. the public Render demo),
+    # install the demo default response so the pipeline completes end to end
+    # instead of dying at research with NoFixtureFound. Guarded:
+    #   - only outside pytest (tests keep strict fixture semantics),
+    #   - only when the provider is a mock that supports defaults,
+    #   - never overriding an explicitly configured default.
+    import os as _os
+    if _os.environ.get("PYTEST_CURRENT_TEST", "") == "":
+        set_default = getattr(llm, "set_default_response", None)
+        if callable(set_default) and getattr(llm, "_default_response", None) is None:
+            from opsmesh.adapters.llm.mock import DEMO_DEFAULT_RESPONSE
+            set_default(DEMO_DEFAULT_RESPONSE)
+            logging.getLogger(__name__).info(
+                "demo_llm_defaults installed (mock provider, live-server mode)"
+            )
     return {
         "researching": ResearchSpecialist(llm=llm, research=research, lead_store=lead_store, history_store=history_store),
         "qualifying": QualifySpecialist(llm=llm, lead_store=lead_store, history_store=history_store),

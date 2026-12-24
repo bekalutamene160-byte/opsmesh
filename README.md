@@ -152,9 +152,34 @@ All configuration is via environment variables (prefix `OPSMESH_`). See `.env.ex
 
 | Variable | Default | Description |
 |---|---|---|
-| `OPSMESH_EMAIL_KILL_SWITCH` | `true` | Blocks all real email sends. Set `false` only after verifying your sender domain in Resend and setting `OPSMESH_EMAIL_TEST_RECIPIENT`. |
+| `OPSMESH_EMAIL_KILL_SWITCH` | `true` | Blocks all real email sends. Set `false` after configuring a real provider (SMTP or Resend) and setting `OPSMESH_EMAIL_TEST_RECIPIENT`. |
 | `OPSMESH_PRODUCTION_MODE` | `false` | When `true`, fails closed if the database or webhook secret is not configured. |
 | `OPSMESH_ACCESS_MODE` | `single_user_demo` | `single_user_demo` (no auth) or `multi_user` (Google OAuth + session JWT). |
+
+---
+
+## Email delivery — making it REAL (OpsMesh 2.2)
+
+The portal tells you the truth about email at all times (**Integrations → Email delivery**,
+plus the EMAIL DEMO/LIVE pill in the sidebar):
+
+- **Status** — provider, kill switch, demo-mode guard, test recipient, last send outcome.
+- **Send test** — one click sends a REAL email through the configured provider and shows the
+  exact provider response (or the exact error + what to fix). In demo mode the test send is
+  restricted to `OPSMESH_EMAIL_TEST_RECIPIENT` so a public demo can never be an open relay.
+
+Two ways to go live:
+
+1. **SMTP with credentials you already have** (`OPSMESH_EMAIL_PROVIDER=smtp`):
+   - Gmail: `smtp.gmail.com:587` + App Password (Google Account → Security → 2-Step → App passwords).
+   - Breivo (300/day free): `smtp-relay.brevo.com:587` + SMTP key.
+   - Or your company's own relay.
+2. **Resend API** (`OPSMESH_EMAIL_PROVIDER=resend` + `OPSMESH_EMAIL_API_KEY`):
+   verify a domain at resend.com to send to arbitrary recipients.
+
+Both need `OPSMESH_EMAIL_KILL_SWITCH=false`. Runs no longer die on misconfiguration — a demo
+guard that trips now records the send as *skipped* with the exact fix, visible in the Activity
+tab and on the dashboard.
 
 ---
 
@@ -382,7 +407,14 @@ OPSMESH_LLM_API_KEY=gsk_... OPSMESH_EXA_API_KEY=... python -m pytest tests/integ
 3. Create a Postgres database on Render; set `OPSMESH_DATABASE_URL`.
 4. Set environment variables (see `.env.example`). Set `OPSMESH_PRODUCTION_MODE=true`.
 5. Create a Background Worker with `python -m opsmesh.worker` as the start command.
-6. Verify your sender domain in Resend; set `OPSMESH_EMAIL_KILL_SWITCH=false` + `OPSMESH_EMAIL_TEST_RECIPIENT`.
+6. Enable REAL email (pick one):
+   - **SMTP (easiest — Gmail or Breivo)**: set `OPSMESH_EMAIL_PROVIDER=smtp`,
+     `OPSMESH_SMTP_HOST`/`_PORT`/`_USER`/`_PASSWORD` (Gmail: `smtp.gmail.com:587` +
+     a 16-char App Password — *not* your login password; Breivo: `smtp-relay.brevo.com:587`).
+   - **Resend**: verify a sender domain, set `OPSMESH_EMAIL_PROVIDER=resend` + `OPSMESH_EMAIL_API_KEY`.
+   - Both: set `OPSMESH_EMAIL_KILL_SWITCH=false` + `OPSMESH_EMAIL_TEST_RECIPIENT=you@yourdomain.com`,
+     then verify from the portal: **Integrations → Email delivery → Send test** (the reply is the
+     exact provider response, including the precise error if anything is misconfigured).
 7. Set up Google OAuth credentials with the Render URL (if using `multi_user` mode).
 
 See `render.yaml` for the full blueprint.

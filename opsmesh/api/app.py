@@ -51,6 +51,14 @@ from opsmesh.api.routes.lead_intelligence import (
     router as lead_intelligence_router,
 )
 from opsmesh.api.routes.public_chat import configure_chat_routes, router as public_chat_router
+from opsmesh.api.routes.email_admin import (
+    configure_email_admin_routes,
+    router as email_admin_router,
+)
+from opsmesh.api.routes.stats import (
+    configure_stats_route,
+    router as stats_router,
+)
 from opsmesh.api.auth_google import router as auth_google_router
 from opsmesh.config import get_settings, is_demo_mode
 from opsmesh.observability.logging import configure_logging
@@ -261,8 +269,24 @@ def create_app(
     _chat_enabled = bool(getattr(_s2, "public_token", "")) and bool(
         getattr(_s2, "chatbot_enabled", True)
     )
+    _chat_llm = None
+    try:
+        _chat_llm = create_llm_provider(_s2)
+    except ValueError as _chat_exc:
+        # OpsMesh 2.2 fail-soft: a half-configured LLM (provider=groq, no key)
+        # must not crash the whole dashboard. The chatbot degrades to its
+        # built-in fallback reply instead.
+        logger.warning("chatbot_llm_unavailable: %s", _chat_exc)
+    # Demo default reply: when the chat runs on the mock provider outside
+    # pytest, give visitors an honest simulated-mode answer instead of the
+    # generic "couldn't generate" fallback.
+    if _chat_llm is not None and os.environ.get("PYTEST_CURRENT_TEST", "") == "":
+        _set_chat_default = getattr(_chat_llm, "set_default_response", None)
+        if callable(_set_chat_default):
+            from opsmesh.adapters.llm.mock import DEMO_CHAT_DEFAULT_REPLY
+            _set_chat_default(DEMO_CHAT_DEFAULT_REPLY)
     chat_service = ChatService(
-        llm=create_llm_provider(_s2),
+        llm=_chat_llm,
         store=create_chat_store(),
         knowledge=getattr(_s2, "chatbot_knowledge", ""),
         business_name=getattr(_s2, "chatbot_business_name", "our team"),
@@ -305,6 +329,22 @@ def create_app(
         intake_service,
         public_token=getattr(settings, "public_token", ""),
         enabled=_chat_enabled,
+    )
+    # OpsMesh 2.2: email admin (status + real test send) + dashboard stats.
+    # The email provider is created fail-soft here (API-side instance for
+    # the test-send endpoint; the worker builds its own for sends).
+    from opsmesh.adapters.provider_factory import create_email_provider_safe
+    _email_provider = create_email_provider_safe(settings)
+    configure_email_admin_routes(
+        email_provider=_email_provider,
+        sent_email_store=sent_email_store,
+    )
+    configure_stats_route(
+        lead_store=lead_store,
+        store=store,
+        sent_email_store=sent_email_store,
+        lead_source_store=lead_source_store,
+        workspace_id=workspace_id,
     )
 
     # Configure structured logging (JSON output with PII redaction)
@@ -518,6 +558,9 @@ def create_app(
     app.include_router(activity_router)
     app.include_router(lead_intelligence_router)
     app.include_router(public_chat_router)
+    # OpsMesh 2.2: email admin (status + test send) + dashboard stats.
+    app.include_router(email_admin_router)
+    app.include_router(stats_router)
     # Stage B Phase 5: Google OAuth is gated on access_mode. In
     # single_user_demo mode (the default), the OAuth router is NOT mounted —
     # visiting / opens the dashboard directly. The auth_google.py module
