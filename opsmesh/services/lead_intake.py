@@ -225,6 +225,7 @@ class LeadIntakeService:
         submission_id: Optional[str] = None,
         lead_type: str = "company",
         notes: Optional[str] = None,
+        source_ref: Optional[str] = None,
     ) -> "LeadIntakeResult":
         """
         Create a lead, initialize a run, and enqueue a job.
@@ -244,6 +245,9 @@ class LeadIntakeService:
           6. Record submission_id for future dedup.
           7. Log a "create" history event (the agent's memory).
           8. Return LeadIntakeResult with lead_id, run_id, job_id.
+
+        source_ref (OpsMesh 2.0): optional name of the LeadSourceConfig
+        that delivered this lead (attribution shown in the portal).
         """
         # 1. Dedup check (in-memory + DB)
         existing_lead_id = await self._check_dedup(workspace_id, submission_id)
@@ -267,6 +271,7 @@ class LeadIntakeService:
             notes=notes,
             source=source,
             source_submission_id=submission_id,
+            source_ref=source_ref,
             disposition=LeadDisposition.NEW,
         )
         await self.lead_store.save(lead)
@@ -292,6 +297,8 @@ class LeadIntakeService:
             desc = (
                 f"New {lead_type} lead: {company or contact_name or contact_email}"
             )
+            if source_ref:
+                desc += f" (via {source_ref})"
             await self.history_store.save(LeadHistoryEvent(
                 workspace_id=workspace_id,
                 lead_id=lead.id,

@@ -26,6 +26,7 @@ DESIGN PRINCIPLES:
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal, Optional
@@ -48,9 +49,11 @@ def utcnow() -> datetime:
 
 class LeadSource(str, Enum):
     """How a lead entered the system. 'scraped' is deliberately absent."""
+
     MANUAL = "manual"
     WEBHOOK = "webhook"
     SIMULATED = "simulated"
+    WEBSITE_CHAT = "website_chat"  # OpsMesh 2.0: human handoff from the chat widget
 
 
 class LeadDisposition(str, Enum):
@@ -444,9 +447,59 @@ class Lead(BaseModel):
 
     source: LeadSource
     source_submission_id: Optional[str] = None  # for webhook dedup
+    # OpsMesh 2.0 lead-source attribution: the name of the LeadSourceConfig
+    # that delivered this lead (e.g., "Website contact form", "Zapier -> Ads").
+    # Set by the per-source ingest hook so the portal can show "webhook - via
+    # <name>" and per-source stats can be attributed. None for manual/simulated.
+    source_ref: Optional[str] = Field(default=None, max_length=120)
 
     disposition: LeadDisposition = LeadDisposition.NEW
     disposition_reason: Optional[str] = None
+
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class LeadSourceConfig(BaseModel):
+    """
+    OpsMesh 2.0 — a user-created inbound lead source (a "connector").
+
+    The pattern follows the industry standard (Zapier catch-hook, Typeform /
+    Tally webhooks, Pipedrive web forms, HubSpot lead capture):
+      1. The operator creates a named source in the Integrations portal.
+      2. OpsMesh mints a unique ingest token and shows the webhook URL
+         (token embedded in the URL — no HMAC, because external form tools
+         cannot sign requests; entropy + rate limits + dedup guard it).
+      3. The operator points ANY form tool / script at that URL.
+      4. The portal shows per-source delivery stats (accepted, duplicates,
+         suppressed, rejected, last event) and offers one-click test.
+
+    Security model (deliberate, like Zapier's):
+      - The token is publishable: anyone holding the URL can submit leads.
+        That is the point of a lead source. Rotate to revoke.
+      - The token can ONLY create leads — never read, send, or approve.
+      - Workspace binding is server-side (the source carries its
+        workspace_id; requests never supply one).
+    """
+
+    model_config = ConfigDict()
+
+    id: str = Field(default_factory=lambda: f"lsrc_{uuid4().hex[:12]}")
+    workspace_id: str
+    name: str = Field(min_length=1, max_length=120)
+    # Label for the integration channel (webhook | api | form | chat). It is
+    # display metadata only — every source is ingested the same way.
+    kind: str = Field(default="webhook", max_length=40)
+    # 32 hex chars (16 bytes of entropy) — URL-safe, unguessable.
+    token: str = Field(default_factory=lambda: secrets.token_hex(16))
+    enabled: bool = True
+
+    # Delivery stats (incremented on every ingest attempt).
+    accepted: int = 0
+    duplicate: int = 0
+    suppressed: int = 0
+    rejected: int = 0
+    last_event_at: Optional[datetime] = None
 
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)

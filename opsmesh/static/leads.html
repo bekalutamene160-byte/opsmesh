@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPSMESH -- Leads</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=8">
+  <link rel="stylesheet" href="/ui/css/app.css?v=9">
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/ui/js/app.js?v=8"></script>
-  <script src="/ui/js/shell.js?v=8"></script>
+  <script src="/ui/js/app.js?v=9"></script>
+  <script src="/ui/js/shell.js?v=9"></script>
   <script>
     (async function () {
       const ok = await OPSMESH.auth.requireAuth();
@@ -19,146 +19,317 @@
       const ui = OPSMESH.ui;
       const api = OPSMESH.api;
 
-      // State
-      let limit = 20;
-      let offset = 0;
-      let total = 0;
+      // Lead detail mode (?id=...) vs list mode
+      const params = new URLSearchParams(window.location.search);
+      const detailId = params.get("id");
 
-      document.getElementById("root").innerHTML = OPSMESH.renderShell("leads", "" +
-        '<div class="page-header">' +
-          '<h1>Leads</h1>' +
-          '<button id="new-btn" class="btn primary">+ New lead</button>' +
-        "</div>" +
+      // ---------------------------------------------------------------
+      // LIST VIEW
+      // ---------------------------------------------------------------
+      if (detailId) {
+        await renderDetail(detailId);
+      } else {
+        await renderList();
+      }
 
-        '<div id="create-form" class="card" style="display: none;">' +
-          '<h2>Create lead</h2>' +
-          '<div class="form-row">' +
-            '<div class="form-group"><label>Lead type *</label><select id="f-lead-type"><option value="company">Company</option><option value="individual">Individual</option></select></div>' +
-            '<div class="form-group"><label>Contact email *</label><input id="f-email" type="email" placeholder="founder@acme.com"></div>' +
+      async function renderList() {
+        let limit = 20;
+        let offset = 0;
+        let total = 0;
+
+        document.getElementById("root").innerHTML = OPSMESH.renderShell("leads", "" +
+          '<div class="page-header">' +
+            '<h1>Leads</h1>' +
+            '<button id="new-btn" class="btn primary">+ New lead</button>' +
           "</div>" +
-          '<div class="form-row">' +
-            '<div class="form-group"><label id="f-company-label">Company *</label><input id="f-company" type="text" placeholder="Acme Corp"></div>' +
-            '<div class="form-group"><label>Contact name</label><input id="f-name" type="text" placeholder="Jane Doe"></div>' +
-          "</div>" +
-          '<div class="form-row">' +
-            '<div class="form-group"><label>Industry</label><input id="f-industry" type="text" placeholder="Software"></div>' +
-            '<div class="form-group"><label>Website</label><input id="f-website" type="text" placeholder="https://"></div>' +
-          "</div>" +
-          '<div class="form-row">' +
-            '<div class="form-group"><label>Employees</label><input id="f-employees" type="number" min="1" max="1000000"></div>' +
-            '<div class="form-group"><label>Notes / context</label><input id="f-notes" type="text" placeholder="What they asked about (for individuals)"></div>' +
-          "</div>" +
-          '<div class="card-actions">' +
-            '<button id="create-btn" class="btn primary">Create lead</button>' +
-            '<button id="cancel-btn" class="btn">Cancel</button>' +
-          "</div>" +
-        "</div>" +
 
-        '<div class="card">' +
-          '<h2>All leads</h2>' +
-          '<div id="leads-table"></div>' +
-          '<div id="pagination" class="pagination"></div>' +
-        "</div>"
-      );
-      OPSMESH.attachShellHandlers();
+          '<div id="create-form" class="card" style="display: none;">' +
+            '<h2>Create lead</h2>' +
+            '<div class="form-row">' +
+              '<div class="form-group"><label>Lead type *</label><select id="f-lead-type"><option value="company">Company</option><option value="individual">Individual</option></select></div>' +
+              '<div class="form-group"><label>Contact email *</label><input id="f-email" type="email" placeholder="founder@acme.com"></div>' +
+            "</div>" +
+            '<div class="form-row">' +
+              '<div class="form-group"><label id="f-company-label">Company *</label><input id="f-company" type="text" placeholder="Acme Corp"></div>' +
+              '<div class="form-group"><label>Contact name</label><input id="f-name" type="text" placeholder="Jane Doe"></div>' +
+            "</div>" +
+            '<div class="form-row">' +
+              '<div class="form-group"><label>Industry</label><input id="f-industry" type="text" placeholder="Software"></div>' +
+              '<div class="form-group"><label>Website</label><input id="f-website" type="text" placeholder="https://"></div>' +
+            "</div>" +
+            '<div class="form-row">' +
+              '<div class="form-group"><label>Employees</label><input id="f-employees" type="number" min="1" max="1000000"></div>' +
+              '<div class="form-group"><label>Notes / context</label><input id="f-notes" type="text" placeholder="What they asked about (for individuals)"></div>' +
+            "</div>" +
+            '<div class="card-actions">' +
+              '<button id="create-btn" class="btn primary">Create lead</button>' +
+              '<button id="cancel-btn" class="btn">Cancel</button>' +
+            "</div>" +
+          "</div>" +
 
-      // Wire up form toggle
-      document.getElementById("new-btn").addEventListener("click", function () {
-        const f = document.getElementById("create-form");
-        f.style.display = f.style.display === "none" ? "block" : "none";
-      });
-      document.getElementById("cancel-btn").addEventListener("click", function () {
-        document.getElementById("create-form").style.display = "none";
-      });
+          '<div class="card">' +
+            '<h2>All leads</h2>' +
+            '<div id="leads-table"></div>' +
+            '<div id="pagination" class="pagination"></div>' +
+          "</div>"
+        );
+        OPSMESH.attachShellHandlers();
 
-      // Update company label + requirement based on lead_type
-      document.getElementById("f-lead-type").addEventListener("change", function () {
-        var isIndividual = this.value === "individual";
-        var label = document.getElementById("f-company-label");
-        label.textContent = isIndividual ? "Company (optional)" : "Company *";
-      });
-
-      document.getElementById("create-btn").addEventListener("click", async function () {
-        var leadType = document.getElementById("f-lead-type").value;
-        const body = {
-          lead_type: leadType,
-          company: document.getElementById("f-company").value.trim(),
-          contact_email: document.getElementById("f-email").value.trim(),
-          contact_name: document.getElementById("f-name").value.trim() || null,
-          industry: document.getElementById("f-industry").value.trim() || null,
-          employees: parseInt(document.getElementById("f-employees").value, 10) || null,
-          website: document.getElementById("f-website").value.trim() || null,
-          notes: document.getElementById("f-notes").value.trim() || null,
-        };
-        if (!body.contact_email) {
-          ui.toast("Contact email is required.", "warning");
-          return;
-        }
-        if (leadType === "company" && !body.company) {
-          ui.toast("Company is required for company leads.", "warning");
-          return;
-        }
-        try {
-          const result = await api.post("/api/v1/leads", body);
-          ui.toast("Lead created: " + result.lead_id, "success");
-          // Reset form
-          ["f-company", "f-email", "f-name", "f-industry", "f-employees", "f-website", "f-notes"]
-            .forEach(function (id) { document.getElementById(id).value = ""; });
-          document.getElementById("f-lead-type").value = "company";
-          document.getElementById("f-company-label").textContent = "Company *";
+        document.getElementById("new-btn").addEventListener("click", function () {
+          const f = document.getElementById("create-form");
+          f.style.display = f.style.display === "none" ? "block" : "none";
+        });
+        document.getElementById("cancel-btn").addEventListener("click", function () {
           document.getElementById("create-form").style.display = "none";
-          // Reload
-          await loadLeads();
-        } catch (e) {
-          ui.toast("Create failed: " + e.message, "danger");
-        }
-      });
+        });
 
-      async function loadLeads() {
-        ui.showLoading("#leads-table");
-        try {
-          const data = await api.get("/api/v1/leads", { limit, offset });
-          total = data.total;
-          const leads = data.leads || [];
-          if (leads.length === 0) {
-            ui.showEmpty("#leads-table", "No leads yet", "Click \"+ New lead\" to create one.");
-          } else {
-            document.getElementById("leads-table").innerHTML =
-              '<div class="table-wrap"><table>' +
-              "<thead><tr><th>Lead ID</th><th>Type</th><th>Company / Name</th><th>Email</th><th>Score</th><th>Source</th><th>Disposition</th><th>Created</th></tr></thead>" +
-              "<tbody>" + leads.map(function (l) {
-                var display = l.company || l.contact_name || l.contact_email;
-                return "<tr>" +
-                  "<td><code>" + ui.escape(l.id) + "</code></td>" +
-                  "<td><span class=\"badge " + (l.lead_type === "individual" ? "purple" : "info") + "\">" + ui.escape(l.lead_type || "company") + "</span></td>" +
-                  "<td><b>" + ui.escape(display) + "</b></td>" +
-                  "<td>" + ui.escape(l.contact_email) + "</td>" +
-                  "<td>" + (l.score != null ? "<b>" + l.score + "</b>" : "--") + "</td>" +
-                  "<td><span class=\"badge neutral\">" + ui.escape(l.source) + "</span></td>" +
-                  "<td>" + dispositionBadge(l.disposition) + "</td>" +
-                  "<td>" + ui.relativeTime(l.created_at) + "</td>" +
-                  "</tr>";
-              }).join("") + "</tbody></table></div>";
+        document.getElementById("f-lead-type").addEventListener("change", function () {
+          var isIndividual = this.value === "individual";
+          var label = document.getElementById("f-company-label");
+          label.textContent = isIndividual ? "Company (optional)" : "Company *";
+        });
+
+        document.getElementById("create-btn").addEventListener("click", async function () {
+          var leadType = document.getElementById("f-lead-type").value;
+          const body = {
+            lead_type: leadType,
+            company: document.getElementById("f-company").value.trim(),
+            contact_email: document.getElementById("f-email").value.trim(),
+            contact_name: document.getElementById("f-name").value.trim() || null,
+            industry: document.getElementById("f-industry").value.trim() || null,
+            employees: parseInt(document.getElementById("f-employees").value, 10) || null,
+            website: document.getElementById("f-website").value.trim() || null,
+            notes: document.getElementById("f-notes").value.trim() || null,
+          };
+          if (!body.contact_email) {
+            ui.toast("Contact email is required.", "warning");
+            return;
           }
-          renderPagination();
+          if (leadType === "company" && !body.company) {
+            ui.toast("Company is required for company leads.", "warning");
+            return;
+          }
+          try {
+            const result = await api.post("/api/v1/leads", body);
+            ui.toast("Lead created: " + result.lead_id, "success");
+            ["f-company", "f-email", "f-name", "f-industry", "f-employees", "f-website", "f-notes"]
+              .forEach(function (id) { document.getElementById(id).value = ""; });
+            document.getElementById("f-lead-type").value = "company";
+            document.getElementById("f-company-label").textContent = "Company *";
+            document.getElementById("create-form").style.display = "none";
+            await loadLeads();
+          } catch (e) {
+            ui.toast("Create failed: " + e.message, "danger");
+          }
+        });
+
+        async function loadLeads() {
+          ui.showLoading("#leads-table");
+          try {
+            const data = await api.get("/api/v1/leads", { limit, offset });
+            total = data.total;
+            const leads = data.leads || [];
+            if (leads.length === 0) {
+              ui.showEmpty("#leads-table", "No leads yet", "Click \"+ New lead\" to create one.");
+            } else {
+              document.getElementById("leads-table").innerHTML =
+                '<div class="table-wrap"><table>' +
+                "<thead><tr><th>Lead ID</th><th>Type</th><th>Company / Name</th><th>Email</th><th>Score</th><th>Source</th><th>Disposition</th><th>Created</th></tr></thead>" +
+                "<tbody>" + leads.map(function (l) {
+                  var display = l.company || l.contact_name || l.contact_email;
+                  return '<tr class="row-link" onclick="window.location.href=\'/ui/leads.html?id=' + encodeURIComponent(l.id) + '\'">' +
+                    "<td><code>" + ui.escape(l.id) + "</code></td>" +
+                    "<td><span class=\"badge " + (l.lead_type === "individual" ? "purple" : "info") + "\">" + ui.escape(l.lead_type || "company") + "</span></td>" +
+                    "<td><b>" + ui.escape(display) + "</b></td>" +
+                    "<td>" + ui.escape(l.contact_email) + "</td>" +
+                    "<td>" + (l.score != null ? "<b>" + l.score + "</b>" : "--") + "</td>" +
+                    "<td><span class=\"badge neutral\">" + ui.escape(l.source) + "</span>" +
+                      (l.source_ref ? " <span class=\"text-dim\" style=\"font-size:12px;\">via " + ui.escape(l.source_ref) + "</span>" : "") + "</td>" +
+                    "<td>" + dispositionBadge(l.disposition) + "</td>" +
+                    "<td>" + ui.relativeTime(l.created_at) + "</td>" +
+                    "</tr>";
+                }).join("") + "</tbody></table></div>";
+            }
+            renderPagination();
+          } catch (e) {
+            ui.showError("#leads-table", e.message);
+          }
+        }
+
+        function renderPagination() {
+          const from = total === 0 ? 0 : offset + 1;
+          const to = Math.min(offset + limit, total);
+          document.getElementById("pagination").innerHTML =
+            '<div>Showing ' + from + '-' + to + ' of ' + total + '</div>' +
+            '<div class="controls">' +
+              '<button class="btn small" id="prev-btn" ' + (offset === 0 ? "disabled" : "") + '><- Prev</button>' +
+              '<button class="btn small" id="next-btn" ' + (offset + limit >= total ? "disabled" : "") + '>Next -></button>' +
+            "</div>";
+          const prev = document.getElementById("prev-btn");
+          const next = document.getElementById("next-btn");
+          if (prev) prev.addEventListener("click", function () { offset = Math.max(0, offset - limit); loadLeads(); });
+          if (next) next.addEventListener("click", function () { offset += limit; loadLeads(); });
+        }
+
+        await loadLeads();
+      }
+
+      // ---------------------------------------------------------------
+      // DETAIL VIEW (OpsMesh 2.0)
+      // ---------------------------------------------------------------
+      async function renderDetail(leadId) {
+        document.getElementById("root").innerHTML = OPSMESH.renderShell("leads", "" +
+          '<div class="page-header">' +
+            '<h1><- <a href="/ui/leads.html">Leads</a> / Lead detail</h1>' +
+          "</div>" +
+          '<div id="profile"></div>' +
+          '<div class="grid-2">' +
+            '<div id="forecast" class="card"><h2>Opportunity forecast</h2><div id="forecast-body"></div></div>' +
+            '<div id="memory" class="card"><h2>Relationship memory</h2><div id="memory-body"></div></div>' +
+          "</div>" +
+          '<div id="runs" class="card"><h2>Runs for this lead</h2><div id="runs-body"></div></div>'
+        );
+        OPSMESH.attachShellHandlers();
+
+        // --- Profile ---
+        ui.showLoading("#profile");
+        let lead;
+        try {
+          lead = await api.get("/api/v1/leads/" + encodeURIComponent(leadId));
+          document.getElementById("profile").innerHTML = renderProfile(lead);
         } catch (e) {
-          ui.showError("#leads-table", e.message);
+          ui.showError("#profile", e.message);
+          return;
+        }
+
+        // --- Forecast ---
+        ui.showLoading("#forecast-body");
+        api.get("/api/v1/leads/" + encodeURIComponent(leadId) + "/forecast").then(function (f) {
+          document.getElementById("forecast-body").innerHTML = renderForecast(f);
+        }).catch(function (e) {
+          ui.showError("#forecast-body", e.message);
+        });
+
+        // --- Memory ---
+        ui.showLoading("#memory-body");
+        renderMemory(leadId);
+
+        // --- Runs ---
+        ui.showLoading("#runs-body");
+        api.get("/api/v1/runs", { limit: 100 }).then(function (data) {
+          const runs = (data.runs || []).filter(function (r) { return r.lead_id === leadId; });
+          document.getElementById("runs-body").innerHTML = runs.length
+            ? '<div class="table-wrap"><table><thead><tr><th>Run</th><th>State</th><th>Updated</th><th>Cost</th><th>Last error</th></tr></thead><tbody>' +
+              runs.map(function (r) {
+                return '<tr class="row-link" onclick="window.location.href=\'/ui/runs.html?id=' + encodeURIComponent(r.run_id) + '\'">' +
+                  "<td><code>" + ui.escape(r.run_id) + "</code></td>" +
+                  "<td>" + ui.stateBadge(r.state) + "</td>" +
+                  "<td>" + ui.relativeTime(r.updated_at) + "</td>" +
+                  "<td>$" + (r.cost_usd || 0).toFixed(4) + "</td>" +
+                  "<td>" + (r.last_error ? ui.escape(r.last_error).substring(0, 60) : "--") + "</td>" +
+                  "</tr>";
+              }).join("") + "</tbody></table></div>"
+            : "<p class='dim'>No runs recorded yet for this lead.</p>";
+        }).catch(function (e) {
+          ui.showError("#runs-body", e.message);
+        });
+      }
+
+      function renderProfile(l) {
+        const display = l.company || l.contact_name || l.contact_email;
+        return '<div class="card">' +
+          '<div class="page-header"><h2>' + ui.escape(display) + " " + dispositionBadge(l.disposition) + '</h2></div>' +
+          '<div class="table-wrap"><table class="kv">' +
+          row("Lead ID", "<code>" + ui.escape(l.id) + "</code>") +
+          row("Type", ui.escape(l.lead_type || "company")) +
+          row("Contact", ui.escape(l.contact_name || "--") + " &lt;" + ui.escape(l.contact_email) + "&gt;") +
+          row("Industry", ui.escape(l.industry || "--")) +
+          row("Employees", l.employees != null ? l.employees : "--") +
+          row("Website", l.website ? '<a href="' + ui.escape(l.website) + '" target="_blank" rel="noopener">' + ui.escape(l.website) + "</a>" : "--") +
+          row("Score", l.score != null ? "<b>" + l.score + "/100</b>" : "not qualified yet") +
+          row("Source", '<span class="badge neutral">' + ui.escape(l.source) + "</span>" +
+            (l.source_ref ? ' &middot; via <b>' + ui.escape(l.source_ref) + "</b>" : "")) +
+          row("Created", ui.escape(l.created_at)) +
+          (l.notes ? row("Notes", ui.escape(l.notes)) : "") +
+          "</table></div></div>";
+
+        function row(k, v) {
+          return "<tr><th>" + k + "</th><td>" + v + "</td></tr>";
         }
       }
 
-      function renderPagination() {
-        const from = total === 0 ? 0 : offset + 1;
-        const to = Math.min(offset + limit, total);
-        document.getElementById("pagination").innerHTML =
-          '<div>Showing ' + from + '-' + to + ' of ' + total + '</div>' +
-          '<div class="controls">' +
-            '<button class="btn small" id="prev-btn" ' + (offset === 0 ? "disabled" : "") + '><- Prev</button>' +
-            '<button class="btn small" id="next-btn" ' + (offset + limit >= total ? "disabled" : "") + '>Next -></button>' +
-          "</div>";
-        const prev = document.getElementById("prev-btn");
-        const next = document.getElementById("next-btn");
-        if (prev) prev.addEventListener("click", function () { offset = Math.max(0, offset - limit); loadLeads(); });
-        if (next) next.addEventListener("click", function () { offset += limit; loadLeads(); });
+      function renderForecast(f) {
+        if (f.status === "insufficient_data") {
+          return '<div class="empty"><div class="title">Not enough data yet</div>' +
+            '<div class="hint">' + ui.escape(f.message || "") + "</div></div>";
+        }
+        const pct = Math.round((f.probability || 0) * 100);
+        const confBadge = f.confidence === "high" ? "success" : (f.confidence === "medium" ? "info" : "warning");
+        let html = '<div class="big-stat"><span class="stat">' + pct + "%</span>" +
+          '<span class="badge ' + confBadge + '">confidence: ' + ui.escape(f.confidence) + "</span></div>" +
+          '<p class="dim">Conversion probability — evidence-based estimate, capped by design at 92%.</p>';
+        if (f.rationale && f.rationale.length) {
+          html += '<h3>Why this estimate</h3><ul class="plain-list">' +
+            f.rationale.map(function (r) {
+              const sign = r.impact > 0 ? "+" : (r.impact < 0 ? "" : "");
+              return "<li><b>" + ui.escape(r.factor) + "</b> (" + sign + r.impact.toFixed(2) +
+                ") — " + ui.escape(r.evidence) + "</li>";
+            }).join("") + "</ul>";
+        }
+        if (f.expected_value === null) {
+          html += '<p class="dim">Expected value: ' + ui.escape(f.expected_value_note || "not enough data") + "</p>";
+        }
+        if (f.risks && f.risks.length) {
+          html += '<h3>Risk indicators</h3><ul class="plain-list">' +
+            f.risks.map(function (r) {
+              return '<li><span class="badge danger">' + ui.escape(r.risk) + "</span> " + ui.escape(r.detail) + "</li>";
+            }).join("") + "</ul>";
+        }
+        if (f.next_action) {
+          html += '<p><b>Next action:</b> ' + ui.escape(f.next_action) + "</p>";
+        }
+        if (f.timeframe) {
+          html += '<p class="dim">Timeframe: ' + ui.escape(f.timeframe.estimate) +
+            " (" + ui.escape(f.timeframe.basis) + ", low confidence)</p>";
+        }
+        return html;
+      }
+
+      async function renderMemory(leadId) {
+        try {
+          const data = await api.get("/api/v1/leads/" + encodeURIComponent(leadId) + "/memory");
+          const records = data.records || [];
+          const body = document.getElementById("memory-body");
+          if (!records.length) {
+            body.innerHTML = '<div class="empty"><div class="title">No relationship memory yet</div>' +
+              '<div class="hint">Facts are captured automatically as runs complete.</div></div>';
+            return;
+          }
+          body.innerHTML = records.map(function (r) {
+            const kindBadge = r.kind === "fact" ? "success" : (r.kind === "inference" ? "purple" : "info");
+            return '<div class="timeline-item">' +
+              '<span class="badge ' + kindBadge + '">' + ui.escape(r.kind) + "</span> " +
+              ui.escape(r.content) +
+              '<div class="dim">' + ui.relativeTime(r.created_at) +
+              ' · via ' + ui.escape(r.source) +
+              (r.run_id ? " · run <code>" + ui.escape(r.run_id) + "</code>" : "") + "</div>" +
+              "</div>";
+          }).join("") +
+          '<div class="card-actions"><button id="memory-clear" class="btn small danger">Clear memory for this lead</button></div>';
+          const clearBtn = document.getElementById("memory-clear");
+          if (clearBtn) clearBtn.addEventListener("click", async function () {
+            if (!window.confirm("Delete all memory records for this lead?")) return;
+            try {
+              await api.del("/api/v1/leads/" + encodeURIComponent(leadId) + "/memory");
+              ui.toast("Memory cleared.", "success");
+              renderMemory(leadId);
+            } catch (e) {
+              ui.toast("Delete failed: " + e.message, "danger");
+            }
+          });
+        } catch (e) {
+          ui.showError("#memory-body", e.message);
+        }
       }
 
       function dispositionBadge(d) {
@@ -170,8 +341,6 @@
         const kind = map[d] || "neutral";
         return '<span class="badge ' + kind + '">' + ui.escape(d || "--") + "</span>";
       }
-
-      await loadLeads();
     })();
   </script>
 </body>

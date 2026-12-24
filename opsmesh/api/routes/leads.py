@@ -20,8 +20,6 @@ Architecture (Phase 4):
   once (tests, multi-app scenarios).
 """
 
-from __future__ import annotations
-
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -35,6 +33,13 @@ from opsmesh.services.lead_intake import (
     LeadIntakeService,
     SuppressedEmail,
 )
+
+# NOTE: This module must NOT use `from __future__ import annotations`.
+# Reason: slowapi's @limiter.limit wrapper preserves the signature but
+# FastAPI resolves string (lazy) annotations against the wrapper's module
+# globals, where CreateLeadRequest/SimulateRequest are undefined — the body
+# model then degrades to a query parameter and every POST returns 422.
+# Eager annotations (real objects) sidestep the resolution entirely.
 
 
 router = APIRouter(prefix="/api/v1", tags=["leads"])
@@ -88,6 +93,7 @@ class LeadDetailResponse(BaseModel):
     notes: Optional[str] = None
     score: Optional[int] = None
     source: str
+    source_ref: Optional[str] = None  # OpsMesh 2.0: named lead-source attribution
     disposition: str
     created_at: str
 
@@ -102,6 +108,7 @@ class LeadListItem(BaseModel):
     industry: Optional[str] = None
     score: Optional[int] = None
     source: str
+    source_ref: Optional[str] = None  # OpsMesh 2.0: named lead-source attribution
     disposition: str
     created_at: str
 
@@ -184,6 +191,7 @@ async def list_leads(
                 industry=lead.industry,
                 score=lead.score,
                 source=lead.source.value,
+                source_ref=lead.source_ref,
                 disposition=lead.disposition.value,
                 created_at=lead.created_at.isoformat(),
             ).model_dump()
@@ -252,6 +260,7 @@ async def get_lead(lead_id: str):
         notes=lead.notes,
         score=lead.score,
         source=lead.source.value,
+        source_ref=lead.source_ref,
         disposition=lead.disposition.value,
         created_at=lead.created_at.isoformat(),
     )

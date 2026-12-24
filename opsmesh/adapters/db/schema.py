@@ -141,6 +141,7 @@ CREATE TABLE IF NOT EXISTS leads (
     lead_type TEXT NOT NULL DEFAULT 'company',
     source TEXT NOT NULL,
     source_submission_id TEXT,
+    source_ref TEXT,
     disposition TEXT NOT NULL DEFAULT 'new',
     disposition_reason TEXT,
     created_at TEXT NOT NULL,
@@ -149,6 +150,7 @@ CREATE TABLE IF NOT EXISTS leads (
 );
 CREATE INDEX IF NOT EXISTS idx_leads_workspace_status ON leads(workspace_id, disposition);
 CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
+CREATE INDEX IF NOT EXISTS idx_leads_source_ref ON leads(workspace_id, source_ref);
 
 -- 7. audit_events
 CREATE TABLE IF NOT EXISTS audit_events (
@@ -235,6 +237,53 @@ CREATE TABLE IF NOT EXISTS contact_policy (
     PRIMARY KEY (workspace_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_policy_workspace ON contact_policy(workspace_id);
+
+-- 13. lead_memory (OpsMesh 2.0 — durable relationship memory)
+CREATE TABLE IF NOT EXISTS lead_memory (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    lead_id TEXT NOT NULL,
+    run_id TEXT,
+    kind TEXT NOT NULL DEFAULT 'observation',
+    source TEXT NOT NULL DEFAULT 'agent',
+    content TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 1.0,
+    content_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_memory_workspace_lead ON lead_memory(workspace_id, lead_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_memory_content ON lead_memory(workspace_id, lead_id, content_hash);
+
+-- 14. chat_messages (OpsMesh 2.0 — website chatbot conversation history)
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    lead_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_workspace_session ON chat_messages(workspace_id, session_id, created_at);
+
+-- 15. lead_sources (OpsMesh 2.0 — user-created inbound lead sources / connectors)
+CREATE TABLE IF NOT EXISTS lead_sources (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'webhook',
+    token TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    accepted INTEGER NOT NULL DEFAULT 0,
+    duplicate INTEGER NOT NULL DEFAULT 0,
+    suppressed INTEGER NOT NULL DEFAULT 0,
+    rejected INTEGER NOT NULL DEFAULT 0,
+    last_event_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_lead_sources_token ON lead_sources(token);
+CREATE INDEX IF NOT EXISTS idx_lead_sources_workspace ON lead_sources(workspace_id, created_at);
 """
 
 
@@ -367,6 +416,7 @@ SCHEMA_POSTGRES = [
         lead_type TEXT NOT NULL DEFAULT 'company',
         source TEXT NOT NULL,
         source_submission_id TEXT,
+        source_ref TEXT,
         disposition TEXT NOT NULL DEFAULT 'new',
         disposition_reason TEXT,
         created_at TEXT NOT NULL,
@@ -376,6 +426,7 @@ SCHEMA_POSTGRES = [
     """,
     "CREATE INDEX IF NOT EXISTS idx_leads_workspace_status ON leads(workspace_id, disposition)",
     "CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_leads_source_ref ON leads(workspace_id, source_ref)",
 
     # 7. audit_events — BIGSERIAL for high-volume
     """
@@ -474,6 +525,59 @@ SCHEMA_POSTGRES = [
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_policy_workspace ON contact_policy(workspace_id)",
+
+    # 13. lead_memory (OpsMesh 2.0 — durable relationship memory)
+    """
+    CREATE TABLE IF NOT EXISTS lead_memory (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        lead_id TEXT NOT NULL,
+        run_id TEXT,
+        kind TEXT NOT NULL DEFAULT 'observation',
+        source TEXT NOT NULL DEFAULT 'agent',
+        content TEXT NOT NULL,
+        confidence DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+        content_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_memory_workspace_lead ON lead_memory(workspace_id, lead_id, created_at)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_memory_content ON lead_memory(workspace_id, lead_id, content_hash)",
+
+    # 14. chat_messages (OpsMesh 2.0 — website chatbot conversation history)
+    """
+    CREATE TABLE IF NOT EXISTS chat_messages (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        lead_id TEXT,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_chat_workspace_session ON chat_messages(workspace_id, session_id, created_at)",
+
+    # 15. lead_sources (OpsMesh 2.0 — user-created inbound lead sources)
+    """
+    CREATE TABLE IF NOT EXISTS lead_sources (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'webhook',
+        token TEXT NOT NULL,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        accepted INTEGER NOT NULL DEFAULT 0,
+        duplicate INTEGER NOT NULL DEFAULT 0,
+        suppressed INTEGER NOT NULL DEFAULT 0,
+        rejected INTEGER NOT NULL DEFAULT 0,
+        last_event_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_lead_sources_token ON lead_sources(token)",
+    "CREATE INDEX IF NOT EXISTS idx_lead_sources_workspace ON lead_sources(workspace_id, created_at)",
 ]
 
 

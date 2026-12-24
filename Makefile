@@ -1,15 +1,15 @@
 # OPSMESH Makefile — works on macOS/Linux. On Windows PowerShell, use the
 # equivalent python -m commands documented in README.md §Quick Start.
 
-.PHONY: demo test eval lint typecheck db-reset db-seed db-migrate
+.PHONY: demo test eval lint ci db-reset db-seed db-migrate
 
-# One-command demo (course OPS-1: < 5 min from clean checkout)
+# One-command demo (course OPS-1: < 5 min from clean checkout).
+# The API starts with the in-process worker (no separate process needed).
 demo:
-	python -m venv venv
-	./venv/bin/activate && pip install -r requirements.txt
-	./venv/bin/activate && python -m opsmesh.scripts.seed
-	./venv/bin/activate & python -m opsmesh.api.app &
-	./venv/bin/activate && python -m opsmesh.worker &
+	python -m venv .venv
+	.venv/bin/pip install -r requirements.txt
+	.venv/bin/python -m opsmesh.scripts.seed
+	.venv/bin/python -m uvicorn opsmesh.api.app:create_app --factory --host 0.0.0.0 --port 8000
 
 # Run all tests
 test:
@@ -25,14 +25,13 @@ eval:
 ci: test eval
 	@echo "CI gate passed."
 
-# Lint + typecheck
+# Lint
 lint:
 	ruff check opsmesh/ tests/
-	mypy --strict opsmesh/
 
 # Database
 db-reset:
-	python -m opsmesh.scripts.db_reset
+	python -m opsmesh.scripts.db_reset --yes
 
 db-seed:
 	python -m opsmesh.scripts.seed

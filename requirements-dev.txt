@@ -1,0 +1,5 @@
+# OPSMESH development dependencies (test + lint). The runtime deps live in
+# requirements.txt; install both for local development:
+#   pip install -r requirements.txt -r requirements-dev.txt
+
+ruff==0.8.6

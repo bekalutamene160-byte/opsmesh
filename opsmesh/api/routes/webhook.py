@@ -150,6 +150,22 @@ def configure_webhook_route(
         except RuntimeError:
             _workspace_id = "default"
 
+    # Idempotency guard (audit P2-1): the three routes below are nested in
+    # this configure function, so every create_app() call in a process adds
+    # ANOTHER copy to the module-level router AND another limit entry to
+    # slowapi's _route_limits registry (keyed by function name). Stacked
+    # entries multiply per-request limit accounting — N entries make one
+    # request consume N hits, so a test session with many create_app() calls
+    # would 429 a single production-style POST. Purge prior copies/entries
+    # before re-registering so configure is safe to call any number of times.
+    _nested_paths = {"/api/v1/events/new_lead", "/api/v1/public/status", "/api/v1/public/lead"}
+    router.routes[:] = [
+        r for r in router.routes
+        if getattr(r, "path", None) not in _nested_paths
+    ]
+    for _fname in ("new_lead_webhook", "public_lead"):
+        limiter._route_limits.pop(f"opsmesh.api.routes.webhook.{_fname}", None)
+
     @router.post("/events/new_lead", status_code=202)
     @limiter.limit(WEBHOOK_LIMIT)
     async def new_lead_webhook(request: Request):

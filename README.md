@@ -1,5 +1,7 @@
 # OPSMESH
 
+[![CI](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml)
+
 **Evidence-aware, human-supervised B2B lead-to-opportunity operations agent.**
 
 OPSMESH researches each inbound lead, qualifies it, drafts a personalized outreach email, then **pauses for a human approval** before anything sends. Every action is checkpointed, every email is gated by a signed approval, every claim is checked against evidence, and every tool call routes through a policy-enforcing gateway.
@@ -8,13 +10,16 @@ OPSMESH researches each inbound lead, qualifies it, drafts a personalized outrea
 - **Hardened tool gateway**: approvals are payload-hash-bound, single-use, workspace-scoped, and rate-limited — a forged or replayed send is rejected before the provider is ever called.
 - **Input + output guardrails**: PII is redacted before the LLM sees it, prompt-injection patterns are blocked, drafts are length-capped and recipient-validated.
 - **32-scenario eval suite**: deterministic, no API keys, runs in CI.
+- **OpsMesh 2.0 — AI Relationship Memory**: every completed run leaves durable, deduplicated facts per lead; follow-up drafts are written with the relationship history, not in spite of it.
+- **OpsMesh 2.0 — Opportunity Forecasting**: deterministic, explainable conversion estimates with auditable rationale, honest "insufficient data" results, and no invented figures.
+- **OpsMesh 2.0 — Website AI Chatbot**: a token-gated chat widget that answers from your own knowledge text and hands off conversations to the pipeline as real leads.
 
 ---
 
 ## How it works
 
 ```
-Lead arrives (manual / webhook / embed widget)
+Lead arrives (manual / webhook / lead source / embed widget / chat handoff)
    ↓
 RESEARCH  →  QUALIFY  →  DRAFT  →  CRITIC  →  AWAITING_APPROVAL (Gate 2)
    (Exa)      (Groq)     (Groq)    (Groq)         ↓ human approves
@@ -79,7 +84,7 @@ opsmesh/
 │   └── static/           # Frontend (dashboard, leads, runs, approvals, integrations, embed.js)
 ├── tests/                # Unit + integration tests
 ├── alembic/              # Database migrations
-├── scripts/              # Helper scripts (seed, db_reset, repro_gate2_bug, fix_eval_scenarios)
+├── scripts/              # opsmesh.scripts — seed, db_reset, test_webhook_client (runnable via python -m)
 ├── render.yaml           # Render deployment blueprint
 ├── Makefile              # demo, test, eval, ci, lint, db-* targets
 ├── requirements.txt      # Pinned dependencies
@@ -155,9 +160,28 @@ All configuration is via environment variables (prefix `OPSMESH_`). See `.env.ex
 
 ## Connect your website
 
-Three ways to feed leads into OPSMESH automatically. Open **Integrations → Connect your website** in the dashboard for copy-paste snippets.
+Five ways to feed leads into OPSMESH automatically. Open **Integrations → Connect your website** in the dashboard for copy-paste snippets. The simplest is **Lead sources** — no HMAC, no backend, works with any form tool.
 
-### 1. Webhook (server-side, HMAC-signed) — for sites with a backend
+### 1. Lead sources (OpsMesh 2.0 — the simple integration)
+
+Create a named source in **Integrations → Lead sources** (e.g., "Website contact form", "Zapier → Facebook Lead Ads") and OpsMesh mints a unique ingest URL:
+
+```text
+POST https://YOUR_HOST/api/v1/hooks/lead/<32-char-token>
+```
+
+The token is embedded in the URL (like Zapier's catch hook) so external form tools that cannot sign HMACs can POST directly:
+
+```bash
+curl -X POST https://YOUR_HOST/api/v1/hooks/lead/TOKEN \
+  -H "Content-Type: application/json" \
+  -d '{"company":"Acme Corp","contact_email":"founder@acme.com","submission_id":"sub-1"}'
+# → 202 {"status":"accepted","lead_id":"...","run_id":"..."}
+```
+
+Every submission starts the normal pipeline (research → qualify → draft → critic → your approval → send) and is attributed: the Leads page shows `webhook · via <source name>`. The portal shows per-source delivery stats (accepted / duplicates / suppressed / rejected / last event), a **Send test lead** button, **Rotate URL** (revokes the old URL instantly), enable/disable, and delete. Unknown token → 404; disabled source → 410; duplicate `submission_id`s are ignored automatically. Management API: `GET/POST/PATCH/DELETE /api/v1/lead-sources[/{id}]`, `POST /api/v1/lead-sources/{id}/rotate`, `POST /api/v1/lead-sources/{id}/test`.
+
+### 2. Webhook (server-side, HMAC-signed) — for sites with a backend
 
 ```bash
 BODY='{"company":"Acme Corp","contact_email":"founder@acme.com","submission_id":"uuid-1"}'
@@ -172,7 +196,7 @@ curl -X POST https://YOUR_HOST/api/v1/events/new_lead \
 
 Duplicate `submission_id`s are ignored automatically.
 
-### 2. Embed widget (no backend) — for static sites
+### 3. Embed widget (no backend) — for static sites
 
 Set `OPSMESH_PUBLIC_TOKEN=pk_live_xxxxx` on the server (a publishable key, Stripe-style — safe to expose in browser JS; it can only create leads). Then add to any HTML page:
 
@@ -187,9 +211,29 @@ Set `OPSMESH_PUBLIC_TOKEN=pk_live_xxxxx` on the server (a publishable key, Strip
 
 The widget auto-derives the endpoint from where `embed.js` loads (no `data-endpoint` needed). It renders a styled form, validates the email server-side and client-side, traps bots with a hidden honeypot, and POSTs to `/api/v1/public/lead` (CORS-open, rate-limited 10/min, constant-time token compare). Optional attributes: `data-redirect`, `data-color`, `data-heading`, `data-subheading`, `data-lead-type` (`company` | `individual`). Check whether it's live: `GET /api/v1/public/status` → `{"enabled": true}`. The Integrations page has a **Generate token** button and a **Send test lead** button that prove the flow end-to-end.
 
-### 3. Tally form
+### 4. Tally form
 
 Tally does **not** sign webhooks, so put the secret in the URL path. Set `OPSMESH_TALLY_WEBHOOK_SECRET=tok_xxx` on the server, then in Tally → Integrations → Webhooks, paste `https://YOUR_HOST/api/v1/events/tally/tok_xxx`. Every submission becomes a researched lead (company/individual auto-detected from the fields). The HMAC variant `POST /api/v1/events/tally` (with a `tally-signature` header) is also available for providers that do sign payloads.
+
+### 5. AI chat widget (OpsMesh 2.0)
+
+An AI assistant embedded on your site. It answers from your own knowledge text (`OPSMESH_CHATBOT_KNOWLEDGE`), keeps the conversation, and when a visitor asks for a person it creates a real OPSMESH lead (source `website_chat`) carrying the transcript. It reuses the same publishable token as the embed form:
+
+```html
+<script src="https://YOUR_HOST/ui/chat.js" async></script>
+<div id="opsmesh-chat"
+     data-token="pk_live_xxxxx"
+     data-title="Chat with us"
+     data-greeting="Hi! How can we help?"></div>
+```
+
+Security model: token-gated (`OPSMESH_PUBLIC_TOKEN`, constant-time compare), rate-limited 30/min per IP, every visitor message is screened by the PromptInjectionHeuristic **before** the LLM sees it, and the chatbot can only answer + create leads — never read, send, or approve. Conversation history persists in the `chat_messages` table and is visible on the lead's detail page after handoff.
+
+## OpsMesh 2.0 — relationship memory + forecasting
+
+**AI Relationship Memory** (`opsmesh/memory.py`): when a run finishes, the worker extracts deterministic facts (qualification verdict + score, evidence volume, drafted subject, sent/failed/rejected outcome) into the `lead_memory` table, deduplicated by content hash. The DraftSpecialist injects the most recent records into every drafting prompt as a `RELATIONSHIP CONTEXT` block, so follow-ups never repeat a sent message and reference the actual history. Three provenance kinds are kept distinct: `fact` (structured data), `observation` (what happened), `inference` (AI-generated — reserved, never silently mixed). API: `GET/DELETE /api/v1/leads/{id}/memory` (retention control included).
+
+**Opportunity Forecasting** (`opsmesh/forecast.py`): a deterministic, weighted-rules engine that turns evidence the platform already produced into a conversion estimate. Every contribution is listed in the rationale ("Why this estimate") with its weight and evidence, probabilities are capped at 0.92, a lead with no completed research returns `insufficient_data` with **no** probability, and `expected_value` is omitted with an explicit note rather than invented (no deal-size data is captured yet). Risk indicators (failed runs, staleness, weak ICP fit, human rejection) and a recommended next action are included. API: `GET /api/v1/leads/{id}/forecast` (rendered on the lead detail page).
 
 ---
 
@@ -263,8 +307,21 @@ Run `make ci` to gate merges on test + eval together.
 | GET | `/ui/leads.html` | Leads list + create (company or individual) |
 | GET | `/ui/runs.html` | Runs list + detail + timeline |
 | GET | `/ui/approvals.html` | Approvals list (inline subject + recipient) + decision |
-| GET | `/ui/integrations.html` | Provider health + connect-your-website snippets |
+| GET | `/ui/integrations.html` | Provider health + lead-source manager + connect-your-website snippets |
 | GET | `/ui/embed.js` | Drop-in lead-capture widget for external sites |
+| GET | `/ui/chat.js` | Drop-in AI chat widget for external sites (OpsMesh 2.0) |
+| GET | `/api/v1/lead-sources` | List lead sources with delivery stats (OpsMesh 2.0) |
+| POST | `/api/v1/lead-sources` | Create a named lead source (mints the ingest token) |
+| PATCH | `/api/v1/lead-sources/{id}` | Rename / enable / disable a source |
+| DELETE | `/api/v1/lead-sources/{id}` | Delete a source (its URL dies immediately) |
+| POST | `/api/v1/lead-sources/{id}/rotate` | Rotate the ingest token (old URL dies) |
+| POST | `/api/v1/lead-sources/{id}/test` | Send a synthetic test lead through the real ingest path |
+| POST | `/api/v1/hooks/lead/{token}` | Public per-source ingest (Zapier-style URL token; 202/404/410) |
+| GET | `/api/v1/leads/{id}/memory` | Relationship memory records for a lead (OpsMesh 2.0) |
+| DELETE | `/api/v1/leads/{id}/memory` | Retention control — clear a lead's memory |
+| GET | `/api/v1/leads/{id}/forecast` | Evidence-based opportunity forecast (OpsMesh 2.0) |
+| GET | `/api/v1/public/chat/status` | Whether the chatbot endpoint is enabled |
+| POST | `/api/v1/public/chat` | Chatbot turn (token-gated, injection-screened, rate-limited) |
 | GET | `/health` | Liveness probe |
 | GET | `/api/v1/health` | Detailed health |
 | GET | `/api/v1/leads` | List leads (paginated) |
@@ -304,7 +361,7 @@ Gate 1 (AWAITING_EVIDENCE_REVIEW) pauses when research is insufficient. Gate 2 (
 ```bash
 # Unit + integration tests (mock providers)
 python -m pytest tests/ -q
-# 750+ passed
+# 853 passed (including the lead-sources API + end-to-end integration tests)
 
 # Eval suite (32 scenarios)
 make eval
@@ -346,4 +403,4 @@ See `render.yaml` for the full blueprint.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

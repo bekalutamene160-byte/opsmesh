@@ -34,6 +34,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from opsmesh.api.routes.leads import configure_leads_routes, router as leads_router
+from opsmesh.api.routes.lead_sources import (
+    configure_lead_source_routes,
+    router as lead_sources_router,
+)
 from opsmesh.api.routes.webhook import configure_webhook_route, router as webhook_router
 from opsmesh.api.routes.metrics import configure_metrics_route, router as metrics_router
 from opsmesh.api.routes.dashboard import configure_dashboard_route, router as dashboard_router
@@ -42,6 +46,11 @@ from opsmesh.api.routes.runs import configure_runs_route, router as runs_router
 from opsmesh.api.routes.integrations import router as integrations_router
 from opsmesh.api.routes.tally_webhook import configure_tally_route, router as tally_router
 from opsmesh.api.routes.activity import configure_activity_routes, router as activity_router
+from opsmesh.api.routes.lead_intelligence import (
+    configure_intelligence_routes,
+    router as lead_intelligence_router,
+)
+from opsmesh.api.routes.public_chat import configure_chat_routes, router as public_chat_router
 from opsmesh.api.auth_google import router as auth_google_router
 from opsmesh.config import get_settings, is_demo_mode
 from opsmesh.observability.logging import configure_logging
@@ -225,9 +234,38 @@ def create_app(
         from opsmesh.adapters.db.sqlite_activity_stores import SQLiteContactPolicyStore
         contact_policy_store = SQLiteContactPolicyStore()
 
+    # OpsMesh 2.0: relationship memory (in-memory or SQLite via factory).
+    # Created BEFORE the DB backend check below so both paths share it.
+    from opsmesh.memory import MemoryService, create_memory_store
+    memory_store = create_memory_store()
+    memory_service = MemoryService(memory_store)
+
+    # OpsMesh 2.0: lead-source store (user-created inbound connectors).
+    # In-memory for dev/test; SQLite/Postgres via the factory when a DB is
+    # configured. MUST be shared between the API and (nothing else) — only
+    # the API reads/writes source configs + counters.
+    from opsmesh.adapters.db.lead_source_store import create_lead_source_store
+    lead_source_store = create_lead_source_store()
+
     intake_service = LeadIntakeService(
         store=store, queue=queue, lead_store=lead_store, history_store=history_store,
         contact_policy_store=contact_policy_store,
+    )
+
+    # OpsMesh 2.0: website chatbot service (same LLM provider stack).
+    # Enabled when a public token is configured (same key as the embed form).
+    from opsmesh.config import get_settings as _gs
+    _s2 = _gs()
+    from opsmesh.services.chatbot import ChatService, create_chat_store
+    from opsmesh.adapters.provider_factory import create_llm_provider
+    _chat_enabled = bool(getattr(_s2, "public_token", "")) and bool(
+        getattr(_s2, "chatbot_enabled", True)
+    )
+    chat_service = ChatService(
+        llm=create_llm_provider(_s2),
+        store=create_chat_store(),
+        knowledge=getattr(_s2, "chatbot_knowledge", ""),
+        business_name=getattr(_s2, "chatbot_business_name", "our team"),
     )
 
     # Build the ApprovalGate (Day 5 component)
@@ -248,6 +286,8 @@ def create_app(
     # Configure routes with the dependencies
     configure_webhook_route(intake_service, webhook_secret, workspace_id=workspace_id)
     configure_leads_routes(intake_service, workspace_id, store=store, queue=queue, lead_store=lead_store)
+    # OpsMesh 2.0: lead-source management + public ingest hook.
+    configure_lead_source_routes(intake_service, lead_source_store, workspace_id)
     configure_metrics_route(store, queue, workspace_id)
     configure_dashboard_route(store, queue, workspace_id)
     configure_approvals_route(approval_gate, queue=queue)
@@ -258,6 +298,14 @@ def create_app(
         workspace_id=workspace_id,
     )
     configure_activity_routes(sent_email_store, history_store, workspace_id)
+    # OpsMesh 2.0: memory + forecast endpoints, and the public chatbot.
+    configure_intelligence_routes(store, lead_store, memory_service)
+    configure_chat_routes(
+        chat_service,
+        intake_service,
+        public_token=getattr(settings, "public_token", ""),
+        enabled=_chat_enabled,
+    )
 
     # Configure structured logging (JSON output with PII redaction)
     configure_logging()
@@ -460,6 +508,7 @@ def create_app(
     # Register routers
     app.include_router(webhook_router)
     app.include_router(leads_router)
+    app.include_router(lead_sources_router)
     app.include_router(metrics_router)
     app.include_router(dashboard_router)
     app.include_router(approvals_router)
@@ -467,6 +516,8 @@ def create_app(
     app.include_router(integrations_router)
     app.include_router(tally_router)
     app.include_router(activity_router)
+    app.include_router(lead_intelligence_router)
+    app.include_router(public_chat_router)
     # Stage B Phase 5: Google OAuth is gated on access_mode. In
     # single_user_demo mode (the default), the OAuth router is NOT mounted —
     # visiting / opens the dashboard directly. The auth_google.py module
@@ -590,6 +641,9 @@ def create_app(
     app.state.lead_store = lead_store
     app.state.sent_email_store = sent_email_store
     app.state.history_store = history_store
+    app.state.memory_store = memory_store
+    app.state.memory_service = memory_service
+    app.state.chat_service = chat_service
     app.state.approval_gate = approval_gate
     # Backward-compat: use_sqlite is True if backend is sqlite, False otherwise.
     # (Phase 7 added use_postgres; use_sqlite is kept for existing tests.)

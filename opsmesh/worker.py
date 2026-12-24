@@ -64,6 +64,7 @@ class Worker:
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         concurrency: int = 1,  # Day 3 adds a Semaphore for >1
         reconcilers: Optional[list] = None,  # Stage B Phase 3
+        memory_service=None,  # OpsMesh 2.0: relationship-memory extraction
     ) -> None:
         self.queue = queue
         self.supervisor = supervisor
@@ -74,6 +75,10 @@ class Worker:
         # ApprovalTimeoutReconciler, CRMOutboxDrainer). Started/stopped
         # alongside the job loop so recovery + timeout run continuously.
         self.reconcilers = reconcilers or []
+        # OpsMesh 2.0: after each run finishes, deterministic facts (verdict,
+        # evidence volume, sent subject, outcome) are persisted per lead so
+        # future drafting steps reference the relationship history.
+        self.memory_service = memory_service
         self._reconciler_tasks: list[asyncio.Task] = []
         self._shutting_down = False
         self._running = False
@@ -183,6 +188,23 @@ class Worker:
                 lead_id = ""  # the supervisor loads from the run record
 
             await self.supervisor.run(JobForSupervisor())
+
+            # OpsMesh 2.0: persist relationship memory from the finished run
+            # (deterministic extraction; dedup is handled by the store, so
+            # re-processing the same run is a no-op). Failures never affect
+            # the job outcome.
+            if self.memory_service is not None:
+                try:
+                    final_run = await self.supervisor.store.load_latest(
+                        job.run_id, job.workspace_id
+                    )
+                    if final_run is not None:
+                        await self.memory_service.extract_from_run(final_run)
+                except Exception as e:
+                    logger.warning(
+                        f"Memory extraction failed for run {job.run_id}: "
+                        f"{type(e).__name__}"
+                    )
 
             # Success
             await self.queue.complete(
@@ -315,8 +337,10 @@ def _build_default_worker() -> "Worker":
     from opsmesh.reconciler.email_send import EmailSendReconciler
     from opsmesh.reconciler.approval_timeout import ApprovalTimeoutReconciler
     from opsmesh.reconciler.crm_outbox import CRMOutboxStore, CRMOutboxDrainer
+    from opsmesh.memory import MemoryService, create_memory_store
 
     outbox_store = CRMOutboxStore()
+    memory_service = MemoryService(create_memory_store())
     reconcilers: list = []
     if email is not None:
         reconcilers.append(EmailSendReconciler(
@@ -335,7 +359,7 @@ def _build_default_worker() -> "Worker":
     specialists = build_specialists(
         llm=llm, settings=settings, research=research,
         email_provider=email, crm_provider=crm, lead_store=lead_store,
-        gateway=gateway, outbox_store=outbox_store,
+        gateway=gateway, outbox_store=outbox_store, memory_service=memory_service,
     )
 
     # 8. Build the supervisor
@@ -344,6 +368,7 @@ def _build_default_worker() -> "Worker":
         store=store,
         approvals=approval_gate,
         gateway=gateway,
+        lead_store=lead_store,
     )
 
     return Worker(
@@ -351,6 +376,7 @@ def _build_default_worker() -> "Worker":
         supervisor=supervisor,
         worker_id=f"worker_{os.getpid()}",
         reconcilers=reconcilers,
+        memory_service=memory_service,
     )
 
 
@@ -492,8 +518,10 @@ def build_in_process_supervisor(settings, store, approval_gate, lead_store,
     from opsmesh.reconciler.email_send import EmailSendReconciler
     from opsmesh.reconciler.approval_timeout import ApprovalTimeoutReconciler
     from opsmesh.reconciler.crm_outbox import CRMOutboxStore, CRMOutboxDrainer
+    from opsmesh.memory import MemoryService, create_memory_store
 
     outbox_store = CRMOutboxStore()
+    memory_service = MemoryService(create_memory_store())
     reconcilers: list = []
     if email is not None:
         reconcilers.append(EmailSendReconciler(
@@ -517,6 +545,7 @@ def build_in_process_supervisor(settings, store, approval_gate, lead_store,
         history_store=history_store,
         gateway=gateway,
         outbox_store=outbox_store,
+        memory_service=memory_service,
     )
 
     sup = Supervisor(
@@ -524,11 +553,13 @@ def build_in_process_supervisor(settings, store, approval_gate, lead_store,
         store=store,
         approvals=approval_gate,
         gateway=gateway,
+        lead_store=lead_store,
     )
     # Attach the reconcilers + outbox so the caller (app.py / _main_async) can
     # pass them to the Worker + expose them via /worker/status.
     sup.reconcilers = reconcilers
     sup.outbox_store = outbox_store
+    sup.memory_service = memory_service
     return sup
 
 

@@ -527,10 +527,14 @@ class QualifySpecialist:
 
 
 class DraftSpecialist:
-    def __init__(self, llm: LLMProvider, lead_store=None, history_store=None):
+    def __init__(self, llm: LLMProvider, lead_store=None, history_store=None, memory_service=None):
         self.llm = llm
         self.lead_store = lead_store
         self.history_store = history_store
+        # OpsMesh 2.0: relationship memory — recent per-lead facts are
+        # injected into the drafting prompt so follow-ups reference the
+        # actual history instead of starting cold.
+        self.memory_service = memory_service
 
     async def __call__(self, run: RunRecord, budget: Any = None, ctx: Any = None) -> DraftResult:
         lead = await _load_lead(self.lead_store, run)
@@ -543,6 +547,19 @@ class DraftSpecialist:
         notes = getattr(lead, "notes", None) if lead else None
         research_summary = run.research.summary if run.research else ""
         qualification = run.qualification.reasoning if run.qualification else ""
+
+        # OpsMesh 2.0: relationship-memory block ("" for a fresh lead, so the
+        # prompt is unchanged when there is no history yet).
+        memory_block = ""
+        if self.memory_service is not None:
+            try:
+                memory_block = await self.memory_service.build_context_block(
+                    run.workspace_id, run.lead_id, limit=8
+                )
+            except Exception as e:
+                logger.warning(f"Memory retrieval failed (drafting without history): {e}")
+        if memory_block:
+            memory_block = "\n\n" + memory_block
 
         # --- Branch: company vs individual draft ---
         if lead_type == "individual":
@@ -569,6 +586,7 @@ class DraftSpecialist:
                 f"What they asked about (notes): {notes or 'Not specified'}\n"
                 f"Research: {research_summary}\n"
                 f"Qualification: {qualification}"
+                f"{memory_block}"
             )
             fallback_subject = f"Reaching out, {contact_name}" if contact_name != "there" else "Thanks for reaching out"
             fallback_body = (
@@ -601,6 +619,7 @@ class DraftSpecialist:
                 f"Contact email: {contact_email}\n"
                 f"Research: {research_summary}\n"
                 f"Qualification: {qualification}"
+                f"{memory_block}"
             )
             fallback_subject = f"Following up on {company}"
             fallback_body = (
@@ -1156,6 +1175,7 @@ def build_specialists(
     history_store=None,
     outbox_store=None,
     gateway=None,
+    memory_service=None,
 ) -> dict[str, Any]:
     """Build all 6 specialists.
 
@@ -1169,11 +1189,13 @@ def build_specialists(
     Pass gateway (Phase 2) so SendingSpecialist + CRMUpdatingSpecialist route
     their side effects through the ToolGateway (approval verify-and-consume,
     payload hash binding, scope, rate limit, idempotency, audit).
+    Pass memory_service (OpsMesh 2.0) so DraftSpecialist retrieves the
+    per-lead relationship memory into its prompt.
     """
     return {
         "researching": ResearchSpecialist(llm=llm, research=research, lead_store=lead_store, history_store=history_store),
         "qualifying": QualifySpecialist(llm=llm, lead_store=lead_store, history_store=history_store),
-        "drafting": DraftSpecialist(llm=llm, lead_store=lead_store, history_store=history_store),
+        "drafting": DraftSpecialist(llm=llm, lead_store=lead_store, history_store=history_store, memory_service=memory_service),
         "critic": CriticSpecialist(llm=llm),
         "sending": SendingSpecialist(
             email_provider=email_provider,

@@ -166,6 +166,15 @@ class Settings(BaseSettings):
     # Wildcard "*" is rejected in single_user_demo mode for safety.
     cors_allowed_origins: str = ""
 
+    # --- Website chatbot (OpsMesh 2.0) ---
+    # The chatbot shares the embed widget's OPSMESH_PUBLIC_TOKEN (set that to
+    # enable it). These three knobs configure its persona/knowledge only.
+    chatbot_enabled: bool = True
+    # Free-form business knowledge the assistant answers from. Keep it
+    # factual; the assistant is instructed to never invent prices/features.
+    chatbot_knowledge: str = ""
+    chatbot_business_name: str = "our team"
+
 
 @lru_cache()
 def get_settings() -> Settings:

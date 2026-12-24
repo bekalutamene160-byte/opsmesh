@@ -28,11 +28,17 @@ limiter: Limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
 
 
 # Public write-endpoint limits (Engineering Contract §2).
-LEAD_WRITE_LIMIT = "10/min"        # POST /leads
-SIMULATE_LIMIT = "5/min"           # POST /demo/simulate (fabricates leads)
-WEBHOOK_LIMIT = "30/min"           # POST /events/new_lead (signed — slightly higher)
-TALLY_LIMIT = "30/min"             # POST /events/tally (signed)
-APPROVAL_DECISION_LIMIT = "30/min" # POST /approvals/{id}/decision
+# NOTE: granularity MUST be "minute" (the `limits` library behind slowapi
+# does not recognize "min" — a wrong granularity silently disables the
+# limit, which is what the original "10/min" strings did).
+LEAD_WRITE_LIMIT = "10/minute"       # POST /leads
+SIMULATE_LIMIT = "5/minute"          # POST /demo/simulate (fabricates leads)
+WEBHOOK_LIMIT = "30/minute"          # POST /events/new_lead (signed — slightly higher)
+TALLY_LIMIT = "30/minute"            # POST /events/tally (signed)
+APPROVAL_DECISION_LIMIT = "30/minute"  # POST /approvals/{id}/decision
+CHAT_LIMIT = "30/minute"             # POST /public/chat (token-gated, short messages)
+LEAD_SOURCE_ADMIN_LIMIT = "30/minute"  # POST/PATCH/DELETE /lead-sources (portal ops)
+LEAD_HOOK_LIMIT = "60/minute"          # POST /hooks/lead/{token} (token-gated ingest)
 
 
 __all__ = [
@@ -42,4 +48,7 @@ __all__ = [
     "WEBHOOK_LIMIT",
     "TALLY_LIMIT",
     "APPROVAL_DECISION_LIMIT",
+    "CHAT_LIMIT",
+    "LEAD_SOURCE_ADMIN_LIMIT",
+    "LEAD_HOOK_LIMIT",
 ]

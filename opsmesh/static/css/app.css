@@ -1127,3 +1127,21 @@ table tr:hover td { background: var(--surface-2); }
 }
 .connect-note code { background: var(--surface); padding: 1px 5px; border-radius: 3px; }
 
+
+/* ---------------------------------------------------------------------------
+   OpsMesh 2.0 — lead detail view (profile + forecast + memory)
+--------------------------------------------------------------------------- */
+.row-link { cursor: pointer; }
+.row-link:hover { background: var(--surface); }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+table.kv { width: 100%; }
+table.kv th { text-align: left; width: 160px; color: var(--text-mute, #8b93a7); font-weight: 500; padding: 6px 10px; vertical-align: top; }
+table.kv td { padding: 6px 10px; }
+.big-stat { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.big-stat .stat { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; }
+.timeline-item { padding: 8px 0; border-bottom: 1px solid var(--border, #232936); }
+.timeline-item:last-child { border-bottom: none; }
+.plain-list { list-style: none; padding-left: 0; }
+.plain-list li { padding: 4px 0; line-height: 1.5; }
+.dim { color: var(--text-mute, #8b93a7); font-size: 12px; }

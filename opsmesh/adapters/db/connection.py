@@ -370,12 +370,29 @@ async def _init_sqlite_schema(database_path: str) -> None:
     schema uses `CREATE TABLE IF NOT EXISTS` — existing tables are not
     recreated. This fixes a bug where the `runs` table existed but `jobs`
     didn't (partial schema from a crash), causing "no such table: jobs".
+
+    OpsMesh 2.0 (lead sources): CREATE TABLE IF NOT EXISTS cannot ADD
+    COLUMNS to an existing table, so columns introduced by later versions
+    are appended via guarded ALTERs. "duplicate column name" errors mean
+    the DB is already migrated and are swallowed deliberately.
     """
     async with aiosqlite.connect(database_path) as conn:
         # Always run the full schema — CREATE TABLE IF NOT EXISTS is idempotent
         from opsmesh.adapters.db.schema import SCHEMA_SQLITE
         await conn.executescript(SCHEMA_SQLITE)
         await conn.commit()
+
+        # Idempotent column migrations for tables created by older versions.
+        # SQLite has no "ADD COLUMN IF NOT EXISTS", so a failed ALTER is the
+        # signal that the column already exists — try/except is the idiom.
+        for _alter in (
+            "ALTER TABLE leads ADD COLUMN source_ref TEXT",
+        ):
+            try:
+                await conn.execute(_alter)
+                await conn.commit()
+            except Exception:
+                pass  # column already exists
 
 
 async def _init_pg_schema() -> None:
@@ -386,6 +403,17 @@ async def _init_pg_schema() -> None:
             # Each statement is a single CREATE TABLE / CREATE INDEX
             await conn.execute(stmt)
         await conn.commit()
+
+        # Idempotent column migrations (same rationale as the SQLite ALTERs
+        # above; Postgres supports ADD COLUMN IF NOT EXISTS natively).
+        for _alter in (
+            "ALTER TABLE leads ADD COLUMN IF NOT EXISTS source_ref TEXT",
+        ):
+            try:
+                await conn.execute(_alter)
+                await conn.commit()
+            except Exception:
+                pass
 
 
 async def close_all() -> None:

@@ -79,6 +79,18 @@ def force_test_defaults(monkeypatch):
     # 4. Clear settings cache
     get_settings.cache_clear()
 
+    # 5. Reset the process-global slowapi rate limiter. Its in-memory
+    #    counters persist across tests in the same pytest process, and the
+    #    per-IP key is identical for every TestClient request ("testclient")
+    #    — without this, tests later in the session hit real 429s once the
+    #    cumulative POST count crosses the endpoint limit.
+    try:
+        from opsmesh.api.rate_limit import limiter
+
+        limiter.reset()
+    except Exception:
+        pass
+
     yield
 
     # Cleanup after test

@@ -232,6 +232,7 @@
     get: (path, params) => request("GET", path, params, undefined),
     post: (path, body) => request("POST", path, undefined, body),
     put: (path, body) => request("PUT", path, undefined, body),
+    patch: (path, body) => request("PATCH", path, undefined, body),
     del: (path) => request("DELETE", path, undefined, undefined),
   };
 

@@ -50,3 +50,6 @@ logs/
 
 # Render
 render.yaml.local
+
+# OpsMesh 2.0 upgrade package backups (Apply-OpsMesh.ps1)
+.opsmesh-upgrade-backup*/

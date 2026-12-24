@@ -134,6 +134,7 @@ class Supervisor:
         budget_factory: Optional[Any] = None,   # Day 3
         tracer: Any = None,                      # Day 6
         gateway: Any = None,                     # Stage B Phase 2 (P0-1)
+        lead_store: Any = None,                  # OpsMesh 2.0: lead disposition sync
     ) -> None:
         self.specialists = specialists
         self.store = store
@@ -147,6 +148,13 @@ class Supervisor:
         # SecurityContext to each specialist via ctx, and the specialist
         # decides whether to use the gateway.
         self.gateway = gateway
+        # OpsMesh 2.0 (end-to-end disposition lifecycle): when set, the
+        # supervisor keeps the Lead's disposition in step with the run's
+        # state on every exit from run() — Correction 6 is enforced HERE:
+        # CONTACTED is set ONLY when the run reaches SENT. Before this
+        # wiring, LeadIntakeService.update_lead_disposition had NO callers
+        # and leads stayed "new" forever even after a confirmed send.
+        self.lead_store = lead_store
 
     # -------------------------------------------------------------------
     # Main loop — DYNAMIC step computation (Correction 16)
@@ -160,7 +168,28 @@ class Supervisor:
         this method loads the latest checkpoint and resumes from the next
         un-executed step. Completed steps are NOT repeated (verified by
         spies in tests).
+
+        On EVERY exit (terminal, paused, or resumed), the run's lead
+        disposition is synced via _sync_lead_disposition (Correction 6).
         """
+        try:
+            return await self._run_inner(job)
+        finally:
+            # OpsMesh 2.0: sync the lead disposition on every exit path —
+            # terminal, paused (Gate 1/2), and resume. Safe: the mapping is
+            # idempotent, and errors here must never fail the run itself.
+            try:
+                run_id = getattr(job, "run_id", None)
+                ws_id = getattr(job, "workspace_id", None)
+                if run_id and ws_id:
+                    run = await self.store.load_latest(str(run_id), str(ws_id))
+                    if run is not None:
+                        await self._sync_lead_disposition(run)
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.warning("lead disposition sync failed: %s", exc)
+
+    async def _run_inner(self, job: Any) -> RunRecord:
+        """The pre-2.0 run() body (checkpoint load, resume, step loop)."""
         # 1. Load the latest checkpoint (or initialize a new run)
         run = await self.store.load_latest(job.run_id, job.workspace_id)
         if run is None:
@@ -508,6 +537,71 @@ class Supervisor:
             run.last_error = f"Illegal transition to {target.value}"
             run.state = State.FAILED
             await self.store.save_checkpoint(run)
+
+    # -------------------------------------------------------------------
+    # OpsMesh 2.0: Lead disposition lifecycle (Correction 6 enforcement)
+    # -------------------------------------------------------------------
+
+    # Run state -> lead disposition. The mapping is strictly derived from the
+    # run's persisted state, so re-syncing is idempotent. CONTACTED appears
+    # ONLY for State.SENT (Correction 6: the send must be confirmed).
+    _STATE_TO_DISPOSITION: dict = {
+        State.RESEARCHING: "RESEARCHING",
+        State.AWAITING_EVIDENCE_REVIEW: "NEEDS_REVIEW",
+        State.EVIDENCE_PROVIDED: "NEEDS_REVIEW",
+        State.QUALIFYING: "RESEARCHING",
+        State.DRAFTING: "QUALIFIED",
+        State.CRITIC: "QUALIFIED",
+        State.AWAITING_APPROVAL: "QUALIFIED",
+        State.SENDING: "QUALIFIED",
+        State.SEND_UNKNOWN: "QUALIFIED",
+        State.CRM_UPDATING: "QUALIFIED",
+        State.SENT: "CONTACTED",
+        State.REJECTED: "REJECTED",
+        State.FAILED: "FAILED",
+        State.STOPPED_BY_USER: "STOPPED",
+        State.APPROVAL_EXPIRED: "APPROVAL_EXPIRED",
+    }
+
+    async def _sync_lead_disposition(self, run: RunRecord) -> None:
+        """Keep the lead's disposition aligned with the run's state.
+
+        Called from run()'s finally block on every exit (terminal, paused,
+        resumed). If no lead_store is wired (unit tests constructing the
+        Supervisor directly), this is a no-op — the run itself is unaffected.
+        """
+        if self.lead_store is None:
+            return
+        from opsmesh.models import LeadDisposition
+
+        target = self._STATE_TO_DISPOSITION.get(run.state)
+        if target is None:
+            return
+        disposition = LeadDisposition[target]
+
+        # A DISQUALIFIED qualification is more truthful than the generic
+        # FAILED the state machine short-circuits to — surface it.
+        if (
+            disposition == LeadDisposition.FAILED
+            and run.qualification is not None
+            and getattr(run.qualification, "status", "") == "DISQUALIFIED"
+        ):
+            disposition = LeadDisposition.DISQUALIFIED
+
+        reason = run.last_error or {
+            LeadDisposition.CONTACTED: "Run reached SENT — email confirmed",
+            LeadDisposition.NEEDS_REVIEW: "Run paused at Gate 1 (evidence review)",
+        }.get(disposition)
+
+        try:
+            lead = await self.lead_store.get(run.workspace_id, run.lead_id)
+        except Exception:
+            return
+        if lead is None or lead.disposition == disposition:
+            return
+        await self.lead_store.update_disposition(
+            run.workspace_id, run.lead_id, disposition, reason
+        )
 
     # -------------------------------------------------------------------
     # FIX 2: Approval gate integration helpers
