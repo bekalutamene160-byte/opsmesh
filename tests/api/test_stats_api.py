@@ -1,4 +1,4 @@
-"""OpsMesh 2.2 API tests — GET /api/v1/stats (real-data dashboard feed)."""
+# OpsMesh 2.2 API tests — GET /api/v1/stats (real-data dashboard feed).
 
 from __future__ import annotations
 
