@@ -1,26 +1,3 @@
-"""
-OPSMESH Resend Email Provider — real email sending + status retrieval.
-
-Architecture:
-  Implements the EmailProvider Protocol using httpx.
-  Resend's API:
-    POST /emails — send email, returns { id, ... }
-    GET  /emails/{id} — retrieve email status
-
-  MockEmailProvider remains the default for CI. This adapter is used when
-  OPSMESH_EMAIL_PROVIDER=resend + OPSMESH_EMAIL_API_KEY is set.
-
-Reconciliation:
-  Resend supports GET /emails/{id} which returns the email's current status.
-  This enables the EmailSendReconciler to resolve SEND_UNKNOWN runs:
-    - delivered/sent → confirmed_sent → SENT
-    - bounced/failed → confirmed_failed → FAILED
-    - queued/pending → unknown → retry (max 5)
-
-  Verified: Resend API returns one of: queued, sent, delivered, bounced,
-  failed. We map these to our EmailStatus enum.
-"""
-
 from __future__ import annotations
 
 from typing import Optional
@@ -55,6 +32,10 @@ class ResendEmailProvider:
 
     Uses httpx to call Resend's API.
     """
+
+    # OpsMesh 2.2: SendingSpecialist + the demo-mode guard check this flag to
+    # tell real-delivery providers apart from simulations (mock has no flag).
+    REAL_DELIVERY = True
 
     def __init__(self, api_key: str):
         self.api_key = api_key
