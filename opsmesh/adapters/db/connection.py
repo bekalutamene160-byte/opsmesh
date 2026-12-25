@@ -114,7 +114,12 @@ def configure_backend(
       2. database_path argument
       3. settings.database_url
       4. settings.database_path
-      5. None → memory
+      5. ":memory:" or empty → memory (ephemeral, opt-in only)
+
+    OpsMesh 2.4 (persistence fix): settings.database_path now defaults to
+    ./data/opsmesh.db, so the default backend is a DURABLE SQLite file —
+    restarts and redeploys keep every lead, run, approval, and sent email.
+    ":memory:" is the explicit opt-out for ephemeral runs (tests, CI).
     """
     global _db_path, _db_url, _db_backend
 
@@ -135,7 +140,7 @@ def configure_backend(
         # Normalize the URL for asyncpg (strip the +asyncpg driver suffix)
         if _db_url.startswith("postgresql+asyncpg://"):
             _db_url = _db_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-    elif database_path:
+    elif database_path and database_path != ":memory:":
         _db_path = database_path
         _db_backend = "sqlite"
     else:

@@ -59,9 +59,18 @@ class Settings(BaseSettings):
     # --- Database (Phase 1: SQLite; Phase 7: Postgres) ---
     # database_url takes precedence over database_path when set.
     # - For Postgres (production): postgresql+asyncpg://user:pass@host:port/dbname
-    # - For SQLite (dev):           sqlite:///./opsmesh.db  (or set database_path)
-    # When neither is set (and not in production_mode), falls back to in-memory.
-    database_path: str = ""  # SQLite file path (empty = use database_url or in-memory)
+    # - For SQLite (default):      ./data/opsmesh.db (set database_path to move it)
+    # OpsMesh 2.4 (persistence fix): the default is now a SQLite FILE, not
+    # in-memory. Before 2.4, an unset OPSMESH_DATABASE_PATH meant every
+    # store (leads, runs, approvals, sent emails, lead sources, memory,
+    # chat) lived only in RAM — a restart or redeploy forgot EVERYTHING.
+    # The file default makes durability opt-OUT (set OPSMESH_DATABASE_PATH=
+    # :memory: for the old ephemeral behavior, e.g. in CI), and the
+    # directory is created on boot. Render/Heroku users should still set
+    # OPSMESH_DATABASE_URL to Postgres (disk on ephemeral containers is
+    # wiped on redeploy) — the startup log and /api/v1/health both state
+    # the active storage so a silent-wipe setup is visible at a glance.
+    database_path: str = "./data/opsmesh.db"  # SQLite file (":memory:" = ephemeral)
     database_url: str = ""   # Postgres URL (Phase 7) — takes precedence over database_path
     production_mode: bool = False  # when True: fail closed if DB not configured
 
@@ -143,6 +152,19 @@ class Settings(BaseSettings):
 
     # --- Session cookie signing ---
     session_secret: str = ""
+
+    # --- Approval notifications (OpsMesh 2.4) ---
+    # Where approval-request emails are sent (the workspace owner's inbox).
+    # When set + a real email provider is configured, every Gate 1/Gate 2
+    # pause emails you a signed one-click decision link — approve from your
+    # phone without signing in to the platform. Empty = no emails (the
+    # dashboard badge remains the only surface).
+    notify_email_to: str = ""
+    # Public base URL of this deployment (e.g. https://opsmesh.yourco.com).
+    # Used to build the absolute links inside notification emails. When
+    # empty, emails still send but links are relative (fine when you read
+    # email on the same host; set it for anything real).
+    public_base_url: str = ""
 
     # --- Google OAuth (production; local dev uses mock auth) ---
     # Used to verify Google ID tokens issued by Google Identity Services.

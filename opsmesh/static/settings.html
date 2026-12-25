@@ -191,7 +191,7 @@
                 : '<span class="badge success">off</span>') +
               row("Test recipient", s.test_recipient
                 ? "<code>" + ui.escape(s.test_recipient) + "</code>"
-                : '<span style="color: var(--danger);">not set (demo sends to other addresses are skipped)</span>') +
+                : '<span style="color: var(--warning);">not set — set OPSMESH_EMAIL_TEST_RECIPIENT to allow test sends</span>') +
               row("Sender identity", "<code>" + ui.escape(s.sender_identity || "--") + "</code>") +
               row("Webhook (delivery events)", s.webhook_configured
                 ? '<span class="badge success">configured</span>'

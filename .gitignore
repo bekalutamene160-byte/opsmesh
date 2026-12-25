@@ -56,3 +56,6 @@ render.yaml.local
 
 # eval runner output (generated per run)
 eval_results.jsonl
+
+# OpsMesh 2.4: durable SQLite default lives here (back this up)
+data/

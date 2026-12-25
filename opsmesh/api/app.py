@@ -42,6 +42,10 @@ from opsmesh.api.routes.webhook import configure_webhook_route, router as webhoo
 from opsmesh.api.routes.metrics import configure_metrics_route, router as metrics_router
 from opsmesh.api.routes.dashboard import configure_dashboard_route, router as dashboard_router
 from opsmesh.api.routes.approvals import configure_approvals_route, router as approvals_router
+from opsmesh.api.routes.public_approval import (
+    configure_public_approval_route,
+    router as public_approval_router,
+)
 from opsmesh.api.routes.runs import configure_runs_route, router as runs_router
 from opsmesh.api.routes.integrations import router as integrations_router
 from opsmesh.api.routes.tally_webhook import configure_tally_route, router as tally_router
@@ -123,8 +127,13 @@ def create_app(
     #   2. Else, if database_url is set (Postgres), use Postgres.
     #   3. Else, if database_path is set (SQLite), use SQLite.
     #   4. Else, fall back to in-memory (dev mode).
+    # OpsMesh 2.4: settings.database_path now DEFAULTS to ./data/opsmesh.db,
+    # so step 3 is the normal path — the app is durable out of the box.
+    # ":memory:" keeps the old ephemeral behavior for tests/demos.
     if database_path is None:
         database_path = settings.database_path or ""
+    if database_path == ":memory:":
+        database_path = ""  # ephemeral opt-out → in-memory stores
 
     # PRODUCTION MODE: fail closed if no database configured (Postgres or SQLite)
     if settings.production_mode:
@@ -319,6 +328,9 @@ def create_app(
     configure_metrics_route(store, queue, workspace_id)
     configure_dashboard_route(store, queue, workspace_id)
     configure_approvals_route(approval_gate, queue=queue)
+    configure_public_approval_route(
+        approval_gate, queue=queue, lead_store=lead_store, state_store=store,
+    )
     configure_runs_route(store)
     configure_tally_route(
         intake_service,
@@ -399,6 +411,37 @@ def create_app(
             from opsmesh.adapters.db.connection import init_db
             await init_db(database_path=db_init_path, database_url=db_init_url)
 
+        # --- Startup: state WHERE data lives, so a silent-wipe setup (e.g.
+        # ephemeral container disk) is visible at a glance in the logs. This
+        # is the persistence guarantee of OpsMesh 2.4: with the default
+        # SQLite file, every restart keeps all data; ":memory:" is called
+        # out loudly because it forgets everything on exit.
+        if store_type == "sqlite":
+            logger.info(
+                "storage.sqlite_durable",
+                extra={
+                    "component": "db",
+                    "path": db_init_path,
+                    "note": "data survives restarts; keep this file on a persistent disk "
+                            "(or set OPSMESH_DATABASE_URL for Postgres)",
+                },
+            )
+        elif store_type == "postgres":
+            logger.info(
+                "storage.postgres_durable",
+                extra={"component": "db", "url": (db_init_url or "").split("@")[-1]},
+            )
+        else:
+            logger.warning(
+                "storage.memory_ephemeral",
+                extra={
+                    "component": "db",
+                    "note": "IN-MEMORY storage: ALL data (leads, runs, approvals, emails) "
+                            "is lost when the process exits. Set OPSMESH_DATABASE_PATH to "
+                            "a file path (default ./data/opsmesh.db) for durability.",
+                },
+            )
+
         # --- Start the in-process worker (if enabled) ---
         in_process_worker = None
         if run_in_process_worker:
@@ -453,7 +496,7 @@ def create_app(
     app = FastAPI(
         title="OPSMESH",
         description="Evidence-aware, human-supervised B2B Lead-to-Opportunity Operations Agent",
-        version="2.3.1",
+        version="2.4.0",
         lifespan=lifespan,
     )
 
@@ -576,6 +619,8 @@ def create_app(
     app.include_router(metrics_router)
     app.include_router(dashboard_router)
     app.include_router(approvals_router)
+    # OpsMesh 2.4: signed email-link approval surface (no sign-in).
+    app.include_router(public_approval_router)
     app.include_router(runs_router)
     app.include_router(integrations_router)
     app.include_router(tally_router)

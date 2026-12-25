@@ -38,18 +38,28 @@ class TestWorkerEntrypoint:
 
     def test_worker_starts_and_stops(self):
         """Start the worker process, then kill it after 2 seconds. Verify it started."""
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "opsmesh.worker"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env={**os.environ, "OPSMESH_LLM_PROVIDER": "mock"},
-        )
-        time.sleep(2)
-        proc.terminate()
-        stdout, stderr = proc.communicate(timeout=5)
-        # Verify it started (should have logged "worker.starting")
-        output = stdout.decode() + stderr.decode()
-        assert "worker.starting" in output or "Worker" in output or proc.returncode is not None
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            # OpsMesh 2.4: the DB default is a durable file — point the
+            # subprocess at a temp dir so it never touches a real data dir.
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "opsmesh.worker"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "OPSMESH_LLM_PROVIDER": "mock",
+                    "OPSMESH_DATABASE_PATH": str(
+                        __import__("pathlib").Path(tmp) / "worker.db"
+                    ),
+                },
+            )
+            time.sleep(2)
+            proc.terminate()
+            stdout, stderr = proc.communicate(timeout=5)
+            # Verify it started (should have logged "worker.starting")
+            output = stdout.decode() + stderr.decode()
+            assert "worker.starting" in output or "Worker" in output or proc.returncode is not None
 
 
 # ===========================================================================

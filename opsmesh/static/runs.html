@@ -166,7 +166,7 @@
             '<div class="table-wrap"><table>' +
               row("Run ID", "<code>" + ui.escape(run.run_id) + "</code>") +
               row("Workspace", "<code>" + ui.escape(run.workspace_id) + "</code>") +
-              row("Lead ID", "<a href=\"/ui/leads.html\"><code>" + ui.escape(run.lead_id) + "</code></a>") +
+              row("Lead ID", "<a href=\"/ui/leads.html?id=" + encodeURIComponent(run.lead_id) + "\"><code>" + ui.escape(run.lead_id) + "</code></a>") +
               row("State", ui.stateBadge(run.state)) +
               row("Email delivery", ui.emailDeliveryBadge(run.email_delivery) +
                 (run.email_delivery_detail

@@ -193,6 +193,16 @@ code {
   50% { box-shadow: 0 0 0 6px rgba(239, 77, 90, 0); }
 }
 
+/* OpsMesh 2.4 — sidebar quick action ("+ New lead") */
+.nav-cta {
+  display: block;
+  width: 100%;
+  text-align: center;
+  margin-top: 2px;
+  text-decoration: none;
+}
+.nav-cta:hover { filter: brightness(1.12); transform: translateY(-1px); }
+
 .sidebar .user {
   margin-top: auto;
   padding: 12px 10px 6px;

@@ -1,11 +1,14 @@
 /* =========================================================================
-   OPSMESH sidebar shell (2.2 restyle) — renders the consistent app shell.
+   OPSMESH sidebar shell (2.4 restyle) — renders the consistent app shell.
    Each page calls OPSMESH.renderShell("page-id") at load.
 
-   New in 2.2:
-     - Email-mode pill in the sidebar footer: DEMO (simulated) or LIVE
-       (real delivery), read from GET /api/v1/email/status (best-effort).
-     - Animated nav, live approvals badge (unchanged contract).
+   OpsMesh 2.4 changes:
+     - Removed the "EMAIL DEMO/LIVE" pill from the sidebar (email status
+       lives where the operator acts on it: Integrations → Email delivery).
+     - "About & docs" nav entry (what OpsMesh is, how email/approvals work,
+       how to connect a website).
+     - Quick actions row: + New lead, and a live approvals shortcut.
+     - Live approvals badge retained; email status badge removed.
    ========================================================================= */
 (function (global) {
   "use strict";
@@ -17,6 +20,7 @@
     approvals: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
     activity: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
     integrations: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>',
+    about: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
   };
 
   var NAV_ITEMS = [
@@ -26,11 +30,12 @@
     { id: "approvals",    href: "/ui/approvals.html",      label: "Approvals" },
     { id: "activity",     href: "/ui/activity.html",       label: "Activity" },
     { id: "integrations", href: "/ui/integrations.html",   label: "Integrations" },
+    { id: "about",        href: "/ui/about.html",          label: "About &amp; docs" },
   ];
 
   function renderShell(activePageId, mainContentHtml) {
     var user = (global.OPSMESH && global.OPSMESH.auth && global.OPSMESH.auth.user) || {};
-    var email = user.email || "demo@opsmesh.dev";
+    var email = user.email || "";
     var mode = user.mode || "demo";
 
     var nav = NAV_ITEMS.map(function (item) {
@@ -44,19 +49,18 @@
     }).join("");
 
     var isDemo = (mode === "demo" || mode === "dev");
+    // OpsMesh 2.4: no EMAIL DEMO pill, no demo-mode badge — a clean,
+    // professional shell. Email status lives on Integrations → Email.
     var userBlock = isDemo
-      ? '<div class="mode-badge" id="opsmesh-mode-badge">' + uiEscape(mode) + " mode</div>" +
-        '<div class="email">' + uiEscape(email) + "</div>" +
-        '<div class="email" style="margin-top:6px;"><span id="opsmesh-email-pill" class="mode-badge" ' +
-        'title="Email delivery status">checking email…</span></div>'
+      ? '<div class="email">' + uiEscape(email || "workspace owner") + "</div>"
       : '<div class="email">' + uiEscape(email) + "</div>" +
-        '<div>mode: ' + uiEscape(mode) + '</div>' +
         '<button id="logout-btn" class="btn ghost">Sign out</button>';
 
     return '' +
       '<div class="app-shell">' +
         '<aside class="sidebar">' +
           '<div class="brand"><span class="brand-mark">M</span><span class="brand-text">OPSMESH<small>Lead Operations</small></span></div>' +
+          '<a class="btn primary nav-cta" href="/ui/leads.html?new=1">+ New lead</a>' +
           '<nav>' + nav + "</nav>" +
           '<div class="user">' + userBlock + "</div>" +
         "</aside>" +
@@ -82,12 +86,8 @@
       });
     }
     refreshApprovalsBadge();
-    refreshEmailPill();
     if (!global._opsmeshBadgeTimer) {
       global._opsmeshBadgeTimer = setInterval(refreshApprovalsBadge, 8000);
-    }
-    if (!global._opsmeshEmailPillTimer) {
-      global._opsmeshEmailPillTimer = setInterval(refreshEmailPill, 30000);
     }
   }
 
@@ -105,27 +105,6 @@
         el.style.display = "none";
       }
     }).catch(function () { /* best-effort */ });
-  }
-
-  /* OpsMesh 2.2: sidebar pill showing whether email is SIMULATED or REAL.
-     Data source: GET /api/v1/email/status (real provider config — not a guess). */
-  function refreshEmailPill() {
-    var pill = document.getElementById("opsmesh-email-pill");
-    if (!pill || !global.OPSMESH || !global.OPSMESH.api) return;
-    global.OPSMESH.api.get("/api/v1/email/status").then(function (st) {
-      if (!st) return;
-      var live = st.real_delivery && !st.kill_switch;
-      pill.classList.toggle("live", live);
-      var label = live ? "EMAIL LIVE" : "EMAIL DEMO";
-      if (st.kill_switch && st.real_delivery) label = "EMAIL OFF";
-      pill.textContent = label;
-      var tip = live
-        ? "Real email delivery is active (" + (st.provider_effective || "?") + ")."
-        : "Email is currently simulated/blocked. See Integrations → Email to enable real delivery.";
-      pill.setAttribute("title", tip);
-    }).catch(function () {
-      pill.textContent = "EMAIL ?";
-    });
   }
 
   global.OPSMESH = global.OPSMESH || {};

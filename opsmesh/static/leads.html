@@ -78,10 +78,24 @@
         document.getElementById("new-btn").addEventListener("click", function () {
           const f = document.getElementById("create-form");
           f.style.display = f.style.display === "none" ? "block" : "none";
+          if (f.style.display === "block") {
+            var email = document.getElementById("f-email");
+            if (email) email.focus();
+          }
         });
         document.getElementById("cancel-btn").addEventListener("click", function () {
           document.getElementById("create-form").style.display = "none";
         });
+
+        // Sidebar "+ New lead" deep link: /ui/leads.html?new=1 opens the form.
+        if (new URLSearchParams(window.location.search).get("new") === "1") {
+          var nf = document.getElementById("create-form");
+          if (nf) {
+            nf.style.display = "block";
+            var ne = document.getElementById("f-email");
+            if (ne) ne.focus();
+          }
+        }
 
         document.getElementById("f-lead-type").addEventListener("change", function () {
           var isIndividual = this.value === "individual";

@@ -37,6 +37,7 @@ DAY 1 SCOPE:
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional, Protocol
 
 from opsmesh.budget import BudgetExceeded
@@ -49,6 +50,8 @@ from opsmesh.state_machine import (
     transition,
 )
 from opsmesh.state_store import StateStore
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +138,7 @@ class Supervisor:
         tracer: Any = None,                      # Day 6
         gateway: Any = None,                     # Stage B Phase 2 (P0-1)
         lead_store: Any = None,                  # OpsMesh 2.0: lead disposition sync
+        notifier: Any = None,                    # OpsMesh 2.4: approval-request emails
     ) -> None:
         self.specialists = specialists
         self.store = store
@@ -155,6 +159,12 @@ class Supervisor:
         # wiring, LeadIntakeService.update_lead_disposition had NO callers
         # and leads stayed "new" forever even after a confirmed send.
         self.lead_store = lead_store
+        # OpsMesh 2.4: approval notifications. When a real email provider +
+        # OPSMESH_NOTIFY_EMAIL_TO are configured, every Gate 1/Gate 2 pause
+        # emails the owner a signed one-click decision link (see
+        # adapters/notifier/email.py + approval_links.py). Fail-soft: a
+        # notification problem never breaks the run.
+        self.notifier = notifier
 
     # -------------------------------------------------------------------
     # Main loop — DYNAMIC step computation (Correction 16)
@@ -652,6 +662,13 @@ class Supervisor:
             )
             run.pending_approval_id = approval_id
             await self.store.save_checkpoint(run)
+            await self._notify_gate(
+                run=run,
+                kind="gate1",
+                approval_id=approval_id,
+                draft_subject="Evidence review requested",
+                draft_body=(run.research.summary if run.research else "") or "",
+            )
         except Exception as e:
             # Log the error but do NOT transition to FAILED — the run is
             # already paused at AWAITING_EVIDENCE_REVIEW, and transitioning
@@ -715,6 +732,14 @@ class Supervisor:
             )
             run.pending_approval_id = approval_id
             await self.store.save_checkpoint(run)
+            await self._notify_gate(
+                run=run,
+                kind="gate2",
+                approval_id=approval_id,
+                draft_subject=run.draft.subject,
+                draft_body=run.draft.body,
+                recipient_email=run.draft.recipient,
+            )
         except Exception as e:
             # Log the error but do NOT transition to FAILED — the run is
             # already paused at AWAITING_APPROVAL, and transitioning from a
@@ -724,6 +749,49 @@ class Supervisor:
                 await self.store.save_checkpoint(run)
             except Exception:
                 pass
+
+
+    async def _notify_gate(self, run, kind: str, approval_id: str,
+                           draft_subject: str = "", draft_body: str = "",
+                           recipient_email: str = "") -> None:
+        """OpsMesh 2.4: email the owner that a gate is waiting.
+
+        Fail-soft by contract: any problem here is logged and swallowed —
+        the approval already exists in the dashboard, so a notification
+        outage must never break (or even slow) the run.
+        """
+        notifier = getattr(self, "notifier", None)
+        if notifier is None:
+            return
+        send = getattr(notifier, "send_approval_request", None)
+        if not callable(send):
+            return  # MockNotifier (CI) — nothing email-shaped to do
+        try:
+            lead_company = ""
+            try:
+                lead = None
+                if self.lead_store is not None:
+                    lead = await self.lead_store.get(run.workspace_id, run.lead_id)
+                lead_company = getattr(lead, "company_name", "") or getattr(
+                    lead, "company", ""
+                ) or ""
+            except Exception:
+                lead_company = ""
+            await send(
+                approval_id=approval_id,
+                kind=kind,
+                run_id=run.run_id,
+                lead_company=lead_company,
+                recipient_email=recipient_email,
+                draft_subject=draft_subject or "",
+                draft_body=draft_body or "",
+                expires_at=getattr(run, "updated_at", None),
+            )
+        except Exception as exc:
+            logger.warning(
+                "approval_notification_failed: %s: %s",
+                type(exc).__name__, str(exc)[:200],
+            )
 
 
 __all__ = ["Supervisor", "Specialist", "PLAN", "STEP_TO_STATE", "MAX_DRAFT_ATTEMPTS"]

@@ -457,17 +457,29 @@ class TestProductionModeFailClosed:
             reset_db_state()
 
     def test_dev_mode_without_db_works(self):
-        """Dev mode (production_mode=False) + no database_path → in-memory works."""
+        """Dev mode (production_mode=False) works with no database env vars.
+        Since OpsMesh 2.4 the default backend is the DURABLE SQLite file
+        (./data/opsmesh.db) — the old in-memory default is opt-in via
+        ':memory:' (pinned in tests/unit/test_durability_defaults.py)."""
+        import tempfile
+        from pathlib import Path
         from opsmesh.config import get_settings
         from opsmesh.api.app import create_app
         from opsmesh.adapters.db.connection import reset_db_state
 
         get_settings.cache_clear()
         os.environ.pop("OPSMESH_PRODUCTION_MODE", None)
-        os.environ.pop("OPSMESH_DATABASE_PATH", None)
         os.environ.pop("OPSMESH_DATABASE_URL", None)
-        reset_db_state()
-
-        app = create_app(webhook_secret="test-secret")
-        assert app.state.use_sqlite is False
-        assert app.state.store is not None
+        # Redirect the default file into a temp dir so the test never
+        # touches a real data directory.
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["OPSMESH_DATABASE_PATH"] = str(Path(tmp) / "dev.db")
+            reset_db_state()
+            try:
+                app = create_app(webhook_secret="test-secret")
+                assert app.state.use_sqlite is True
+                assert app.state.store is not None
+            finally:
+                os.environ.pop("OPSMESH_DATABASE_PATH", None)
+                reset_db_state()
+                get_settings.cache_clear()

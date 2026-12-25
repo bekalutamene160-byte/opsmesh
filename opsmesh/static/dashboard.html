@@ -32,7 +32,6 @@
 
         '<div id="onboarding-hero" class="hero" style="display:none;"></div>' +
         '<div id="action-banner"></div>' +
-        '<div id="email-banner"></div>' +
 
         '<div id="metrics" class="stat-grid"></div>' +
 
@@ -158,9 +157,6 @@
         valueEl.textContent = "0" + suffix;
         charts.countUp(valueEl, val, { decimals: decimals, suffix: suffix });
       });
-
-      // ---- Email-mode banner (the honest "why did my email not send" surface) ----
-      renderEmailBanner();
 
       // ---- Leads per-day area chart (REAL /api/v1/stats data) ----
       if (stats && stats.leads && stats.leads.per_day) {
@@ -329,34 +325,6 @@
         return '<div class="stat"' + dataAttrs + '><div class="label">' + ui.escape(label) + "</div>" +
           '<div class="value ' + (kind || "") + '">' + ui.escape(String(value)) + "</div>" +
           (sub ? '<div class="sub">' + ui.escape(sub) + "</div>" : "") + "</div>";
-      }
-
-      function renderEmailBanner() {
-        var el = document.getElementById("email-banner");
-        if (!el) return;
-        api.get("/api/v1/email/status").then(function (st) {
-          if (!st) { el.innerHTML = ""; return; }
-          if (st.real_delivery && !st.kill_switch) {
-            el.innerHTML =
-              '<div class="notice success">' +
-                '<div><strong>Email is LIVE</strong> — real delivery via ' + ui.escape(st.provider_effective) +
-                ". Last send: " + (st.last_send ? ui.escape(st.last_send.status) + " → " + ui.escape(st.last_send.recipient) : "none yet") + ".</div>" +
-                '<a class="btn small success" style="margin-left:auto;" href="/ui/integrations.html#email">Test send &rarr;</a>' +
-              "</div>";
-            return;
-          }
-          var why = st.kill_switch
-            ? "the kill switch is ON"
-            : (st.provider_effective === "mock"
-              ? "no real email provider is configured (mock mode)"
-              : "the demo-mode guard is active");
-          el.innerHTML =
-            '<div class="notice warning">' +
-              '<div><strong>Email is not being delivered for real</strong> — ' + why + ". " +
-              (st.last_send ? "Last attempted send: <code>" + ui.escape(st.last_send.status) + "</code>." : "") +
-              ' <a href="/ui/integrations.html#email">Enable real delivery &rarr;</a></div>' +
-            "</div>";
-        }).catch(function () { el.innerHTML = ""; });
       }
       } catch (err) {
         document.getElementById("root").innerHTML =

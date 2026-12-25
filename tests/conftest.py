@@ -72,6 +72,13 @@ def force_test_defaults(monkeypatch):
         if key.startswith("OPSMESH_"):
             monkeypatch.delenv(key, raising=False)
 
+    # 2b. OpsMesh 2.4: the app default is now a DURABLE SQLite file
+    #     (./data/opsmesh.db — the redeploy-forgets-everything fix). Tests
+    #     keep the old ephemeral behavior by opting out explicitly, so the
+    #     suite stays fast and hermetic. Persistence itself is covered by
+    #     tests/unit/test_durability_defaults.py.
+    monkeypatch.setenv("OPSMESH_DATABASE_PATH", ":memory:")
+
     # 3. Reset DB state (module-level globals in connection.py)
     from opsmesh.adapters.db.connection import reset_db_state
     reset_db_state()

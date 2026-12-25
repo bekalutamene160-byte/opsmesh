@@ -1,7 +1,7 @@
 # OPSMESH
 
 [![CI](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-939%20passed-brightgreen)](#testing)
+[![Tests](https://img.shields.io/badge/tests-957%20passed-brightgreen)](#testing)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](#platform-support)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -10,12 +10,13 @@
 OPSMESH researches each inbound lead, qualifies it, drafts a personalized outreach email, then **pauses for a human approval** before anything sends. Every action is checkpointed, every email is gated by a signed approval, every claim is checked against evidence, and every tool call routes through a policy-enforcing gateway.
 
 - **Two human gates**: Gate 1 pauses when research is insufficient; Gate 2 pauses before any email is sent.
+- **Approve from your inbox (2.4)**: each pause can email you a signed one-click decision link — approve, request changes, or reject from your phone, no sign-in. The link is single-use, expiring, and grants exactly one decision.
+- **Durable by default (2.4)**: SQLite at `./data/opsmesh.db` out of the box — leads, runs, approvals, and email history survive restarts and redeploys. Postgres for scale.
 - **Hardened tool gateway**: approvals are payload-hash-bound, single-use, workspace-scoped, and rate-limited — a forged or replayed send is rejected before the provider is ever called.
 - **Input + output guardrails**: PII is redacted before the LLM sees it, prompt-injection patterns are blocked, drafts are length-capped and recipient-validated.
 - **32-scenario eval suite**: deterministic, no API keys, runs in CI.
-- **OpsMesh 2.0 — AI Relationship Memory**: every completed run leaves durable, deduplicated facts per lead; follow-up drafts are written with the relationship history, not in spite of it.
-- **OpsMesh 2.0 — Opportunity Forecasting**: deterministic, explainable conversion estimates with auditable rationale, honest "insufficient data" results, and no invented figures.
-- **OpsMesh 2.0 — Website AI Chatbot**: a token-gated chat widget that answers from your own knowledge text and hands off conversations to the pipeline as real leads.
+- **AI Relationship Memory + Forecasting (2.0)**: durable per-lead facts make follow-ups smarter; explainable conversion estimates with auditable rationale — never invented figures.
+- **Website AI Chatbot (2.0)**: a token-gated chat widget that answers from your own knowledge text and hands off conversations to the pipeline as real leads.
 
 ---
 
@@ -25,15 +26,38 @@ OPSMESH researches each inbound lead, qualifies it, drafts a personalized outrea
 | --- | --- |
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Leads](docs/screenshots/leads.png) |
 
-| Approvals — Gate 2 queue: review, approve, reject | Runs — full pipeline state machine visibility |
+| Approvals — Gate 2 queue | Approve from email (2.4) — no sign-in needed |
 | --- | --- |
-| ![Approvals](docs/screenshots/approvals.png) | ![Runs](docs/screenshots/runs.png) |
+| ![Approvals](docs/screenshots/approvals.png) | ![Approve from email](docs/screenshots/approve.png) |
 
-| Activity — email + lead history timeline | Integrations — providers, lead sources, snippets |
+| Activity — email + lead history timeline | About & docs (2.4) — the whole story in one page |
 | --- | --- |
-| ![Activity](docs/screenshots/activity.png) | ![Integrations](docs/screenshots/integrations.png) |
+| ![Activity](docs/screenshots/activity.png) | ![About](docs/screenshots/about.png) |
 
-> The screenshots are live captures from the reference build (mock providers, seeded demo data) — every page you see is served by the same FastAPI app you run locally with `make demo`.
+> The screenshots are live captures from the reference build (mock providers, seeded demo data) — every page you see is served by the same FastAPI app you run locally with `make demo`. The full gallery (runs, integrations) is in `docs/screenshots/`.
+
+---
+
+## Why not Clay / Instantly / 11x / Outreach?
+
+Researched December 2026 (pricing verified on each vendor's site):
+
+| Platform | Model | Human approval before send? | Self-host? | Price signal |
+| --- | --- | --- | --- | --- |
+| Clay | Enrichment + sequencing, credit-based | No built-in per-email gate | No | $50–495/mo + opaque credits (~$0.30–1.00/record) |
+| Instantly.ai | Cold-email volume engine | Autonomous (their own blog flags the spam risk) | No | $47–358/mo |
+| Outreach / Salesloft | Enterprise engagement | Cadence-based, human-executed | No | ~$100–160/user/mo, annual + platform fees; quote-only |
+| Artisan (Ava) | "Autonomous AI BDR" | Autonomy is the pitch | No | ~$250–600/mo, unpublished |
+| 11x (Alice) | AI SDR agents | Autonomous | No | from $36,000/yr, annual only |
+| **OpsMesh** | **Self-hosted lead operations** | **Mandatory — both gates** | **Yes (MIT)** | **$0 software, BYO provider keys** |
+
+The differentiation, concretely:
+
+1. **Approval-gated autonomy as the product**, not a mode — hybrid "AI drafts, human approves" is the pattern that actually sustains domain reputation.
+2. **Self-hosted data sovereignty** — lead PII and CRM credentials never leave your infrastructure.
+3. **Radical price transparency** — no per-seat, no credits, no annual lock.
+4. **Cryptographic audit trail** — payload-hash-bound, single-use approvals prove who approved what, when, and how.
+5. **Verifiable quality** — a public eval suite replaces marketing claims; regressions are detectable, not anecdotal.
 
 ---
 
@@ -142,7 +166,7 @@ python -m opsmesh.worker
 # Open http://localhost:8000/  →  a first-run hero explains the 3-step flow.
 ```
 
-> **Demo mode** (`OPSMESH_ACCESS_MODE=single_user_demo`, the default) runs the worker in-process, skips auth, and uses SQLite at `opsmesh.db`. No API keys are required to explore — mock providers return deterministic data and the email kill switch is ON by default.
+> **Zero-config durability (2.4):** with no database env vars at all, data lives in `./data/opsmesh.db` and survives restarts. Demo mode (`OPSMESH_ACCESS_MODE=single_user_demo`, the default) runs the worker in-process and skips auth. No API keys are required to explore — mock providers return deterministic data and the email kill switch is ON by default. See **About & docs** in the app for the full walkthrough.
 
 ---
 
@@ -158,7 +182,17 @@ All configuration is via environment variables (prefix `OPSMESH_`). See `.env.ex
 | `OPSMESH_EXA_API_KEY` | Exa API key for web research. Blank → mock. |
 | `OPSMESH_EMAIL_API_KEY` | Resend API key (`re_...`). Blank → mock. |
 | `OPSMESH_CRM_API_KEY` | HubSpot private app token. Blank → mock. |
-| `OPSMESH_DATABASE_URL` | Postgres connection string (prod). Blank → SQLite at `OPSMESH_DATABASE_PATH`. |
+| `OPSMESH_DATABASE_URL` | Postgres connection string (prod/multi-instance). Blank → durable SQLite at `./data/opsmesh.db`. |
+| `OPSMESH_DATABASE_PATH` | `./data/opsmesh.db` (default) — move the SQLite file anywhere. `:memory:` = ephemeral (tests only). |
+
+### Approvals from your inbox (OpsMesh 2.4)
+
+| Variable | Default | Description |
+|---|---|---|
+| `OPSMESH_NOTIFY_EMAIL_TO` | *(empty)* | Where approval-request emails go (your inbox). Empty → no emails; the dashboard badge remains the surface. |
+| `OPSMESH_PUBLIC_BASE_URL` | *(empty)* | This deployment's public URL (e.g. `https://opsmesh.yourco.com`) — used to build absolute links in notification emails. |
+
+With both set and a real email provider configured, every Gate 1/Gate 2 pause sends a signed one-click decision link: open it on your phone, see the draft, approve / request changes / reject — no sign-in. The link is HMAC-signed against the approval id, single-use, expiring, and grants exactly one decision (the same payload-hash-bound guarantees as a dashboard decision, audited as `email_link:...`).
 
 ### Integrations (connect your website)
 
@@ -182,7 +216,7 @@ All configuration is via environment variables (prefix `OPSMESH_`). See `.env.ex
 ## Email delivery — making it REAL with Resend (OpsMesh 2.3)
 
 The portal tells you the truth about email at all times (**Settings → Email delivery**,
-**Integrations → Email delivery**, plus the EMAIL DEMO/LIVE pill in the sidebar):
+**Integrations → Email delivery** and **Settings → Email delivery**):
 
 - **Status** — provider requested vs. *effective* (did the mock fallback trip?), kill switch,
   demo-mode guard, test recipient, sender identity, webhook, recent send outcomes.
@@ -471,14 +505,15 @@ Gate 1 (AWAITING_EVIDENCE_REVIEW) pauses when research is insufficient. Gate 2 (
 ```bash
 # Unit + integration tests (mock providers)
 python -m pytest tests/ -q
-# 939 passed, 5 skipped (including the lead-sources API, the Resend
-# delivery-webhook suite, the full fake-Resend E2E loop, and the
-# cross-platform SQLite cancellation-safety regressions)
+# 957 passed, 5 skipped (including the lead-sources API, the Resend
+# delivery-webhook suite, the full fake-Resend E2E loop, the cross-platform
+# SQLite cancellation-safety regressions, the durability-by-default suite,
+# and the signed approval-link + email-notifier tests)
 
 # Eval suite (32 scenarios)
 make eval
 
-# CI gate (tests + eval)
+# CI gate (tests + eval, both dependency matrices)
 make ci
 
 # Integration tests (require real API keys)
@@ -493,13 +528,13 @@ HubSpot) that activate only when their API keys are set — see
 
 ## Platform support
 
-OpsMesh 2.3.1 is verified on **both** dependency generations, so a fresh
+OpsMesh 2.4 is verified on **both** dependency generations, so a fresh
 `pip install` and the pinned `requirements.txt` both work:
 
 | Matrix | Python | fastapi / starlette | Suite result |
 | --- | --- | --- | --- |
-| Pinned (`requirements.txt`) | 3.11 – 3.12 | 0.115.6 / 0.41.x | 939 passed, 5 skipped |
-| Latest (Dec 2026) | 3.13 | 0.168.x / 1.11.x | 939 passed, 5 skipped |
+| Pinned (`requirements.txt`) | 3.11 – 3.12 | 0.115.6 / 0.41.x | 957 passed, 5 skipped |
+| Latest (Dec 2026) | 3.13 | 0.168.x / 1.11.x | 957 passed, 5 skipped |
 
 Windows-specific notes (all fixed in 2.3.1 — see
 [UPGRADE-2.3.1-HOTFIX-REPORT.md](UPGRADE-2.3.1-HOTFIX-REPORT.md)):
