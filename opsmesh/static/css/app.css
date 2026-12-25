@@ -235,7 +235,7 @@ code {
 }
 
 /* ---------- Main / page ---------- */
-.main { flex: 1; min-width: 0; padding: 26px 30px 60px; max-width: 1240px; margin: 0 auto; }
+.main { flex: 1 1 auto; min-width: 0; width: 100%; padding: 26px 30px 60px; max-width: 1240px; margin: 0 auto; }
 
 .page-header {
   display: flex;
@@ -853,3 +853,258 @@ label { font-size: 12.5px; font-weight: 700; color: var(--text-soft); display: b
 .badge.red { background: var(--danger-soft); color: #c2273a; }
 .badge.yellow { background: var(--warning-soft); color: #a06a0a; }
 .badge.gray { background: var(--bg-accent); color: var(--text-soft); }
+
+/* =========================================================================
+   OPSMESH 2.4.2 — Integrations & About redesign
+   Industry-standard patterns: connector gallery (Zapier/HubSpot card
+   anatomy), numbered setup steps (Typeform/Tally webhook flow), status
+   dots, segmented type picker, professional stat tables.
+   ========================================================================= */
+
+/* --- Integration connector cards (gallery) --- */
+.intg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.intg-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: var(--shadow-1);
+  display: flex; flex-direction: column; gap: 10px;
+  transition: transform .2s var(--anim-ease), box-shadow .2s ease, border-color .2s ease;
+  animation: rise-in .5s var(--anim-ease) both;
+  text-align: left; cursor: pointer;
+  font: inherit; color: inherit;
+}
+.intg-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-2); border-color: var(--primary); }
+.intg-card.active { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,124,255,.15), var(--shadow-2); }
+.intg-card .intg-top { display: flex; align-items: center; gap: 12px; }
+.intg-icon {
+  width: 42px; height: 42px; flex: 0 0 42px;
+  border-radius: 11px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #fff;
+  box-shadow: var(--shadow-1);
+}
+.intg-icon svg { width: 21px; height: 21px; }
+.intg-name { font-weight: 800; font-size: 14.5px; letter-spacing: -.005em; }
+.intg-cat { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--text-mute); margin-top: 1px; }
+.intg-desc { font-size: 12.5px; color: var(--text-soft); line-height: 1.55; flex: 1; }
+.intg-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.intg-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--text-soft); }
+.intg-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-mute); }
+.intg-status.on .dot { background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+.intg-status.off .dot { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
+.intg-cta { font-size: 12px; font-weight: 800; color: var(--primary); display: inline-flex; align-items: center; gap: 4px; }
+
+/* --- Setup flow (per-connector panel) --- */
+.intg-flow { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; animation: rise-in .4s var(--anim-ease) both; }
+.intg-flow-head {
+  display: flex; align-items: center; gap: 14px;
+  padding: 16px 20px;
+  background: linear-gradient(120deg, #101a33, #1b2a55);
+  color: #eef2fb;
+}
+.intg-flow-head .intg-icon { background: rgba(255,255,255,.12); }
+.intg-flow-title { font-weight: 800; font-size: 15px; }
+.intg-flow-sub { font-size: 12px; color: #b7c3e2; margin-top: 2px; }
+.intg-flow-head .btn { margin-left: auto; }
+.intg-flow-body { padding: 20px 22px 22px; }
+
+.setup-steps { display: grid; gap: 14px; margin: 0 0 18px; }
+.setup-step { display: grid; grid-template-columns: 30px 1fr; gap: 12px; align-items: start; }
+.setup-step-num {
+  width: 26px; height: 26px; margin-top: 1px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--primary), var(--primary-deep));
+  color: #fff; font-weight: 800; font-size: 12.5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 3px 8px rgba(79,124,255,.35);
+}
+.setup-step .step-title { font-weight: 800; font-size: 13.5px; margin-bottom: 3px; }
+.setup-step .step-body { font-size: 13px; color: var(--text-soft); line-height: 1.6; }
+.setup-step .step-body code { font-size: 11.5px; }
+
+/* --- Segmented type picker (lead-source kind) --- */
+.kind-picker { display: flex; gap: 8px; flex-wrap: wrap; }
+.kind-opt {
+  flex: 1; min-width: 120px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 10px 12px;
+  cursor: pointer; font: inherit; text-align: left;
+  transition: all .16s ease;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.kind-opt:hover { border-color: var(--primary); }
+.kind-opt.active { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 3px rgba(79,124,255,.13); }
+.kind-opt .k-name { font-weight: 800; font-size: 13px; color: var(--text); }
+.kind-opt .k-desc { font-size: 11.5px; color: var(--text-mute); line-height: 1.45; }
+.kind-opt.active .k-name { color: var(--primary-deep); }
+
+/* --- Source rows (HubSpot Connected-Apps-style list) --- */
+.src-list { display: grid; gap: 12px; }
+.src-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 14px 16px;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.src-item:hover { border-color: var(--border-strong); box-shadow: var(--shadow-1); }
+.src-item .src-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.src-item .src-name { font-weight: 800; font-size: 13.5px; }
+.src-item .src-url-row { display: flex; gap: 8px; align-items: stretch; margin: 10px 0 8px; }
+.src-item .src-url-row code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 7px 10px; font-size: 11.5px; }
+.src-item .src-stats { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--text-mute); padding: 8px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.src-item .src-stats b { color: var(--text); font-variant-numeric: tabular-nums; font-size: 13.5px; }
+.src-item .src-actions { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 10px; }
+.src-item .src-actions .spacer { flex: 1; }
+
+/* --- Endpoint URL copy bar (read-only + Copy, like Typeform) --- */
+.endpoint-bar {
+  display: flex; gap: 8px; align-items: stretch;
+  background: #0e1424;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+.endpoint-bar code {
+  flex: 1; background: none; border: none; color: #c8d4ee;
+  font-family: var(--mono); font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  align-self: center;
+}
+.endpoint-bar .btn { flex: 0 0 auto; }
+
+/* --- Platform services strip (integrations page) --- */
+.svc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.svc-tile {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 12px 14px;
+  display: flex; align-items: center; gap: 12px;
+}
+.svc-tile .svc-name { font-weight: 800; font-size: 13px; }
+.svc-tile .svc-sub { font-size: 11.5px; color: var(--text-mute); }
+.svc-tile .intg-status { flex: 0 0 auto; margin-left: auto; }
+
+/* --- About page: readable professional layout --- */
+.doc-lead { font-size: 15px; line-height: 1.75; color: var(--text-soft); }
+.doc-lead strong { color: var(--text); }
+.doc-section-title { font-size: 16.5px; font-weight: 800; letter-spacing: -.01em; margin: 0 0 4px; display: flex; align-items: center; gap: 9px; }
+.doc-section-sub { font-size: 13px; color: var(--text-mute); margin: 0 0 16px; }
+.doc-body { font-size: 13.5px; line-height: 1.75; color: var(--text-soft); }
+.doc-body strong { color: var(--text); }
+.doc-body p { margin: 0 0 10px; }
+.feature-tile {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  padding: 16px 18px;
+}
+.feature-tile .ft-icon {
+  width: 34px; height: 34px; border-radius: 10px;
+  background: var(--primary-soft); color: var(--primary-deep);
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-bottom: 10px;
+}
+.feature-tile .ft-icon svg { width: 17px; height: 17px; }
+.feature-tile h3 { margin: 0 0 5px; font-size: 13.5px; font-weight: 800; }
+.feature-tile p { margin: 0; font-size: 12.5px; color: var(--text-soft); line-height: 1.6; }
+
+/* Pipeline visual (About) — flex chips instead of ASCII art */
+.pipe-flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pipe-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12.5px; font-weight: 700; color: var(--text-soft);
+}
+.pipe-chip.gate { border-color: #f3d9a4; background: var(--warning-soft); color: #7a5306; }
+.pipe-chip.done { border-color: #b5e8d1; background: var(--success-soft); color: #178c53; }
+.pipe-chip svg { width: 13px; height: 13px; opacity: .8; }
+.pipe-arrow { color: var(--text-mute); font-size: 14px; flex: 0 0 auto; }
+.pipe-note { font-size: 12.5px; color: var(--text-mute); margin-top: 10px; line-height: 1.6; }
+@media (max-width: 640px) { .pipe-arrow { transform: rotate(90deg); } .pipe-flow { justify-content: flex-start; } }
+
+/* Numbered benefit rows (About) */
+.doc-num-list { display: grid; gap: 0; counter-reset: docnum; }
+.doc-num-item { display: grid; grid-template-columns: 26px 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.doc-num-item:last-child { border-bottom: 0; }
+.doc-num-item::before {
+  counter-increment: docnum; content: counter(docnum);
+  width: 24px; height: 24px; border-radius: 7px;
+  background: var(--bg-accent); color: var(--primary-deep);
+  font-weight: 800; font-size: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-top: 2px;
+}
+.doc-num-item b { color: var(--text); }
+
+/* --- Forms polish --- */
+.field-label { font-size: 12px; font-weight: 800; color: var(--text-soft); margin-bottom: 5px; display: block; letter-spacing: .01em; }
+.input-lg { padding: 11px 14px !important; font-size: 14px !important; }
+
+/* --- Responsive fixes for the new components --- */
+@media (max-width: 720px) {
+  .intg-flow-head { flex-wrap: wrap; }
+  .intg-flow-head .btn { margin-left: 0; flex: 1; }
+  .connect-field { grid-template-columns: 1fr; }
+  .setup-step { grid-template-columns: 26px 1fr; }
+}
+
+/* --- 2.4.2: mobile topbar (sidebar hidden below 720px needs a nav) --- */
+.main-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main-wrap > * { min-width: 0; }  /* 2.4.2: flex children refuse to shrink
+   below content width without this — the source of page-level
+   horizontal overflow when a wide table/chart is rendered. */
+.topbar {
+  display: none;
+  align-items: center; gap: 4px;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, var(--sidebar-bg), var(--sidebar-bg-2));
+  position: sticky; top: 0; z-index: 50;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.topbar .brand-mark { flex: 0 0 auto; margin-right: 8px; width: 26px; height: 26px; font-size: 13px; border-radius: 8px; }
+.topbar-nav { display: flex; gap: 2px; }
+.topbar-nav a {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 38px; height: 36px; border-radius: 9px;
+  color: var(--sidebar-text);
+  transition: background .16s ease, color .16s ease;
+}
+.topbar-nav a:hover { background: rgba(255,255,255,.08); color: #fff; text-decoration: none; }
+.topbar-nav a.active { background: rgba(79,124,255,.25); color: #fff; }
+.topbar-nav a .nav-badge { position: absolute; transform: translate(12px, -10px); }
+@media (max-width: 720px) {
+  .sidebar { display: none; }
+  .topbar { display: flex; }
+  .main { padding: 18px 16px 50px; }
+}
+
+/* --- 2.4.2 mobile fix: prevent page-level horizontal overflow ---
+   Root cause: .main is a flex child; a flex item's automatic minimum
+   size is its content size, so wide children (tables, charts, code
+   blocks) pushed .main to 900-1100px even at a 375px viewport, giving
+   the whole page a horizontal scrollbar. Cap .main to the viewport and
+   let each wide element scroll in place instead. --- */
+@media (max-width: 720px) {
+  .main { width: 100%; max-width: 100vw; overflow-x: hidden; }
+  .page-header { flex-wrap: wrap; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .form-row { grid-template-columns: 1fr; }
+  .controls { flex-direction: column; align-items: stretch; }
+  .controls input[type="text"], .controls input[type="email"] { max-width: none; }
+  .detail-list { grid-template-columns: 110px 1fr; }
+  .table-wrap table { min-width: 560px; } /* keep tables readable; wrap scrolls */
+  .spread { flex-direction: column; align-items: stretch; }
+  .card-actions { flex-wrap: wrap; }
+}
+@media (max-width: 420px) {
+  .stat-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+}

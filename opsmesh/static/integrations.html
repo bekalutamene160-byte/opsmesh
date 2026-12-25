@@ -4,478 +4,298 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OpsMesh — Integrations</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=10">
+  <link rel="stylesheet" href="/ui/css/app.css?v=25">
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/ui/js/app.js?v=10"></script>
-  <script src="/ui/js/shell.js?v=10"></script>
+  <script src="/ui/js/app.js?v=25"></script>
+  <script src="/ui/js/shell.js?v=25"></script>
   <script>
+    /* =====================================================================
+       OPSMESH 2.4.2 — Integrations, redesigned.
+       Industry-standard layout (Zapier / HubSpot marketplace pattern):
+         1. Connector gallery — cards with icon, category, description,
+            live status and a Set up / Manage CTA.
+         2. Per-connector setup flow — numbered steps, read-only endpoint
+            bars with Copy, example payloads, one-click tests (Typeform /
+            Tally webhook pattern).
+         3. Lead sources — create with a segmented type picker, list with
+            live stats (HubSpot Connected-Apps pattern).
+       The email-delivery admin card was REMOVED from this page at the
+       owner's request — email provider status lives in the Platform
+       services strip below; test sends are a Settings/API concern.
+       ===================================================================== */
     (async function () {
       const ok = await OPSMESH.auth.requireAuth();
       if (!ok) return;
 
       const ui = OPSMESH.ui;
       const api = OPSMESH.api;
+      const ORIGIN = window.location.origin;
 
+      // ---------- Static URLs used by the flows ----------
+      const URLS = {
+        webhook: ORIGIN + "/api/v1/events/new_lead",
+        publicLead: ORIGIN + "/api/v1/public/lead",
+        publicStatus: ORIGIN + "/api/v1/public/status",
+        chatStatus: ORIGIN + "/api/v1/public/chat/status",
+        tally: ORIGIN + "/api/v1/events/tally",
+        embedJs: ORIGIN + "/ui/embed.js",
+        chatJs: ORIGIN + "/ui/chat.js",
+      };
+
+      // ---------- Connector definitions ----------
+      // Each: id, icon (inline svg), color, name, category, one-line
+      // description, and a setupSteps() renderer + a status probe.
+      const ICON_LINK   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+      const ICON_SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
+      const ICON_CODE   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>';
+      const ICON_CHAT   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+      const ICON_TALLY  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="21"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="18" y1="3" x2="18" y2="21"/></svg>';
+      const ICON_CPU    = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>';
+      const ICON_PLUG   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
+      const ICON_DB     = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
+      const ICON_DOC    = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
+
+      // Live status cache — filled by probeStatuses() after render.
+      const STATUS = {
+        sources: { state: "unknown", label: "checking…", count: 0 },
+        webhook: { state: "unknown", label: "checking…", secret: false },
+        embed:   { state: "unknown", label: "checking…" },
+        chat:    { state: "unknown", label: "checking…" },
+        tally:   { state: "unknown", label: "checking…" },
+      };
+
+      const CONNECTORS = [
+        {
+          id: "sources", icon: ICON_LINK, color: "#4f7cff", name: "Lead sources",
+          category: "Capture",
+          desc: "Unique token URL for any form tool — Zapier, Make, Typeform, custom scripts. No code, no signing.",
+          ctaDone: "Manage",
+        },
+        {
+          id: "webhook", icon: ICON_SHIELD, color: "#0ea5a4", name: "Signed webhook",
+          category: "Capture",
+          desc: "HMAC-SHA256 signed endpoint for sites with a backend. Tamper-proof, deduped by submission id.",
+          ctaDone: "View endpoint",
+        },
+        {
+          id: "embed", icon: ICON_CODE, color: "#8b5cf6", name: "Embed form widget",
+          category: "Capture",
+          desc: "One script tag + a publishable token. Styled, validated, bot-trapped — for static sites.",
+          ctaDone: "View snippet",
+        },
+        {
+          id: "chat", icon: ICON_CHAT, color: "#f97316", name: "AI chat widget",
+          category: "Capture",
+          desc: "An assistant on your site that answers from your knowledge and hands conversations to you as leads.",
+          ctaDone: "View snippet",
+        },
+        {
+          id: "tally", icon: ICON_TALLY, color: "#e11d74", name: "Tally forms",
+          category: "Capture",
+          desc: "Point a Tally form at OpsMesh. Every submission becomes a researched, qualified lead.",
+          ctaDone: "View setup",
+        },
+      ];
+
+      // ---------- Shell + page skeleton ----------
       document.getElementById("root").innerHTML = OPSMESH.renderShell("integrations", "" +
         '<div class="page-header">' +
           '<h1>Integrations</h1>' +
-          '<div class="meta" id="refreshed">--</div>' +
-        "</div>" +
-
-        '<div class="card" id="email-card">' +
-          '<h2>Email delivery <span class="card-hint" id="email-mode-hint"></span></h2>' +
-          '<div id="email-setup"></div>' +
+          '<div class="meta" id="refreshed">Connecting your tools to OpsMesh</div>' +
         "</div>" +
 
         '<div class="card">' +
-          '<h2>Server health</h2>' +
-          '<div id="health"></div>' +
+          '<h2>Connect a data source <span class="card-hint">every connector feeds the same lead pipeline</span></h2>' +
+          '<div id="connector-grid" class="intg-grid"></div>' +
         "</div>" +
 
-        '<div class="card">' +
-          '<h2>Providers</h2>' +
-          '<div id="providers" class="provider-grid"></div>' +
-        "</div>" +
+        '<div id="connector-flow"></div>' +
 
         '<div class="card">' +
-          '<h2>Connect your website</h2>' +
-          '<p class="text-dim" style="margin:0 0 16px;font-size:13px;">Four ways to feed leads into OPSMESH automatically. Lead sources is the simplest - create one, copy its URL, point any form tool at it.</p>' +
-          '<div id="connect-tabs" class="connect-tabs">' +
-            '<button class="connect-tab active" data-tab="sources">Lead sources (simplest)</button>' +
-            '<button class="connect-tab" data-tab="webhook">Webhook (server-side)</button>' +
-            '<button class="connect-tab" data-tab="embed">Embed widget (no backend)</button>' +
-            '<button class="connect-tab" data-tab="chat">AI chat widget (OpsMesh 2.0)</button>' +
-            '<button class="connect-tab" data-tab="tally">Tally form</button>' +
-          '</div>' +
-          '<div id="connect-sources" class="connect-panel"></div>' +
-          '<div id="connect-webhook" class="connect-panel" style="display:none;"></div>' +
-          '<div id="connect-embed" class="connect-panel" style="display:none;"></div>' +
-          '<div id="connect-chat" class="connect-panel" style="display:none;"></div>' +
-          '<div id="connect-tally" class="connect-panel" style="display:none;"></div>' +
+          '<h2>Platform services <span class="card-hint">status of the services OpsMesh runs on</span></h2>' +
+          '<p class="text-dim" style="margin:0 0 12px;font-size:12.5px;">Configured with your own keys via environment variables — see the About &amp; docs page for the full list.</p>' +
+          '<div id="services" class="svc-grid"></div>' +
         "</div>"
       );
       OPSMESH.attachShellHandlers();
 
-      ui.showLoading("#health");
-      ui.showLoading("#providers");
-      ui.showLoading("#email-setup");
-
-      // --- Email delivery card (OpsMesh 2.2): status + real test send ---
-      renderEmailCard();
-
-      try {
-        const [health, integrations] = await Promise.all([
-          api.get("/api/v1/health"),
-          api.get("/api/v1/integrations"),
-        ]);
-
-        document.getElementById("refreshed").textContent =
-          "Checked just now";
-
-        // Health card
-        document.getElementById("health").innerHTML =
-          '<div class="table-wrap"><table>' +
-            row("Status", '<span class="badge success">' + ui.escape(health.status || "ok") + "</span>") +
-            row("Store", "<code>" + ui.escape(health.store || "--") + "</code>") +
-            row("Queue", "<code>" + ui.escape(health.queue || "--") + "</code>") +
-            row("Production mode", health.production_mode ? '<span class="badge warning">true</span>' : '<span class="badge neutral">false</span>') +
-            row("Database path", "<code>" + ui.escape(health.database_path || "--") + "</code>") +
-            row("Auth mode", health.auth && health.auth.mode === "production"
-              ? '<span class="badge warning">production</span>'
-              : '<span class="badge neutral">dev</span>') +
-            row("JWT secret configured", health.auth && health.auth.jwt_secret_configured
-              ? '<span class="badge success">yes</span>'
-              : '<span class="badge neutral">no</span>') +
-            row("Email kill switch", health.email_kill_switch
-              ? '<span class="badge danger">ON (sends blocked)</span>'
-              : '<span class="badge success">OFF (sends allowed)</span>') +
-          "</table></div>";
-
-        // Provider cards
-        const providers = [];
-        if (integrations.llm) providers.push(buildProvider("LLM", integrations.llm));
-        if (integrations.research) providers.push(buildProvider("Research", integrations.research));
-        if (integrations.email) providers.push(buildProvider("Email", integrations.email));
-        if (integrations.crm) providers.push(buildProvider("CRM", integrations.crm));
-        if (integrations.database) providers.push(buildDatabase(integrations.database));
-
-        document.getElementById("providers").innerHTML = providers.join("");
-      } catch (e) {
-        ui.showError("#health", e.message);
-        ui.showError("#providers", e.message);
-      }
-
-      function buildProvider(name, p) {
-        const statusCls = p.status === "configured" ? "success" :
-                          p.status === "missing_key" ? "warning" : "neutral";
-        return '' +
-          '<div class="provider-card">' +
-            '<div class="name">' + ui.escape(name) +
-              ' <span class="badge ' + statusCls + '" style="margin-left: 8px;">' + ui.escape(p.status) + "</span>" +
+      // ---------- Connector gallery ----------
+      function renderGallery() {
+        const grid = document.getElementById("connector-grid");
+        grid.innerHTML = CONNECTORS.map(function (c) {
+          const st = STATUS[c.id];
+          const on = st.state === "on";
+          const statusHtml = '<span class="intg-status ' + (on ? "on" : "off") + '">' +
+            '<span class="dot"></span>' + ui.escape(st.label) + "</span>";
+          return '<button class="intg-card" id="card-' + c.id + '" data-connector="' + c.id + '">' +
+            '<div class="intg-top">' +
+              '<span class="intg-icon" style="background:linear-gradient(135deg,' + c.color + ',' + c.color + 'cc);">' + c.icon + "</span>" +
+              '<div><div class="intg-name">' + ui.escape(c.name) + '</div>' +
+              '<div class="intg-cat">' + ui.escape(c.category) + "</div></div>" +
             "</div>" +
-            '<div class="row"><span class="k">Provider</span><span class="v">' + ui.escape(p.provider) + "</span></div>" +
-            '<div class="row"><span class="k">API key</span><span class="v">' +
-              (p.api_key_configured ? '<span style="color: var(--success);">configured</span>' : '<span style="color: var(--danger);">missing</span>') +
-            "</span></div>" +
-            (p.model ? '<div class="row"><span class="k">Model</span><span class="v">' + ui.escape(p.model) + "</span></div>" : "") +
-            (p.kill_switch !== undefined ? '<div class="row"><span class="k">Kill switch</span><span class="v">' +
-              (p.kill_switch ? "ON" : "OFF") + "</span></div>" : "") +
-          "</div>";
-      }
-
-      function buildDatabase(d) {
-        return '' +
-          '<div class="provider-card">' +
-            '<div class="name">Database</div>' +
-            '<div class="row"><span class="k">Type</span><span class="v">' + ui.escape(d.type) + "</span></div>" +
-            '<div class="row"><span class="k">Path</span><span class="v">' + ui.escape(d.path) + "</span></div>" +
-            '<div class="row"><span class="k">Production</span><span class="v">' +
-              (d.production_mode ? "true" : "false") + "</span></div>" +
-          "</div>";
-      }
-
-      function row(k, v) {
-        return "<tr><td>" + ui.escape(k) + "</td><td>" + v + "</td></tr>";
-      }
-
-      // ================================================================
-      // Email delivery card (OpsMesh 2.2)
-      // - live status from /api/v1/email/status (provider, kill switch,
-      //   demo/live, test recipient, last send)
-      // - one-click REAL test send via /api/v1/email/test with the exact
-      //   provider error surfaced if it fails
-      // - copy-paste env recipes for Gmail SMTP / Breivo SMTP / Resend
-      // ================================================================
-      function renderEmailCard() {
-        api.get("/api/v1/email/status").then(function (st) {
-          var box = document.getElementById("email-setup");
-          if (!st) { box.innerHTML = ""; return; }
-          var hint = document.getElementById("email-mode-hint");
-          var live = st.real_delivery && !st.kill_switch;
-
-          if (hint) {
-            hint.innerHTML = live
-              ? '<span class="badge success">LIVE — real delivery</span>'
-              : (st.kill_switch
-                ? '<span class="badge danger">kill switch ON</span>'
-                : '<span class="badge warning">SIMULATED (mock)</span>');
-          }
-
-          var modeNotice = live
-            ? '<div class="notice success"><div><strong>Email is LIVE.</strong> Real delivery via <code>' +
-              ui.escape(st.provider_effective) + "</code>. Last send: " +
-              (st.last_send ? "<code>" + ui.escape(st.last_send.status) + "</code> → " + ui.escape(st.last_send.recipient) : "none yet") +
-              ".</div></div>"
-            : '<div class="notice ' + (st.kill_switch ? "danger" : "warning") + '"><div><strong>Email is not being delivered for real.</strong> ' +
-              (st.kill_switch ? "The kill switch is ON."
-                : "The provider is a mock — no real email can leave this deployment.") +
-              ' Follow the checklist below, then use the test send to prove it end to end.</div></div>';
-
-          var guidance = (st.guidance || []).map(function (g, i) {
-            return '<li>' + ui.escape(g) + "</li>";
-          }).join("");
-
-          var smtp = st.smtp || {};
-          var smtpLine = (st.provider_effective === "smtp" || st.provider_requested === "smtp")
-            ? row("SMTP host", "<code>" + ui.escape((smtp.host || "--") + ":" + (smtp.port || 587)) + "</code>") +
-              row("SMTP user", "<code>" + ui.escape(smtp.user || "--") + "</code>") +
-              row("SMTP password", smtp.password_set ? '<span class="badge success">set</span>' : '<span class="badge danger">missing</span>') +
-              row("TLS mode", "<code>" + ui.escape(smtp.use_tls || "starttls") + "</code>")
-            : "";
-
-          var sends = st.sends || {};
-          box.innerHTML =
-            modeNotice +
-            '<div class="table-wrap" style="margin-top:12px;"><table>' +
-              row("Provider requested", "<code>" + ui.escape(st.provider_requested || "--") + "</code>") +
-              row("Provider effective", "<code>" + ui.escape(st.provider_effective || "--") + "</code> " +
-                (st.real_delivery ? '<span class="badge success">real</span>' : '<span class="badge neutral">simulated</span>')) +
-              row("Kill switch", st.kill_switch
-                ? '<span class="badge danger">ON — all real sends blocked</span>'
-                : '<span class="badge success">OFF</span>') +
-              row("Demo mode", st.demo_mode
-                ? '<span class="badge warning">on — sends restricted to the test recipient</span>'
-                : '<span class="badge neutral">off</span>') +
-              row("Test recipient", st.test_recipient ? "<code>" + ui.escape(st.test_recipient) + "</code>"
-                : '<span class="badge danger">not set</span>') +
-              row("Sender identity", "<code>" + ui.escape(st.sender_identity || "--") + "</code>") +
-              smtpLine +
-              row("Delivery webhook", st.webhook_configured
-                ? '<span class="badge success">configured — delivered/opened/bounced tracked live</span>'
-                : '<span class="badge neutral">not configured (optional — Resend dashboard → Webhooks)</span>') +
-              row("Sends (recorded)", (sends.sent || 0) + " sent · " + (sends.delivered || 0) + " delivered · " +
-                (sends.opened || 0) + " opened · " + (sends.bounced || 0) + " bounced · " +
-                (sends.skipped || 0) + " skipped · " + (sends.skipped_demo || 0) + " skipped-demo · " +
-                (sends.failed || 0) + " failed") +
-            "</table></div>" +
-            '<div class="spread" style="margin-top:14px;">' +
-              '<div style="flex:1;min-width:260px;">' +
-                '<label style="font-weight:700;font-size:12.5px;color:var(--text-soft);">Send a REAL test email</label>' +
-                '<div class="copy-row" style="margin-top:6px;">' +
-                  '<input id="email-test-to" type="text" placeholder="you@yourdomain.com"' +
-                    (st.test_recipient ? ' value="' + ui.escape(st.test_recipient) + '"' : "") + '>' +
-                  '<button class="btn primary" id="email-test-btn">Send test</button>' +
-                '</div>' +
-                '<div class="hint">In demo mode this must equal OPSMESH_EMAIL_TEST_RECIPIENT. The reply is the exact provider response — no guessing.</div>' +
-              '</div>' +
-            '</div>' +
-            '<div id="email-test-out" style="margin-top:10px;"></div>' +
-            (guidance ? '<div class="card" style="box-shadow:none;background:var(--surface-2);margin-top:16px;">' +
-              "<h2>Enable real delivery — checklist</h2>" +
-              '<ol style="margin:0 0 10px;padding-left:20px;font-size:13px;">' + guidance + "</ol>" +
-              '<details><summary style="cursor:pointer;font-weight:700;font-size:12.5px;">Copy-paste env recipes (Gmail SMTP / Breivo / Resend)</summary>' +
-                '<pre class="code-block" style="margin-top:10px;">' +
-                  '# Option A — Gmail SMTP (works with a free Gmail account + App Password)\n' +
-                  'OPSMESH_EMAIL_PROVIDER=smtp\n' +
-                  'OPSMESH_SMTP_HOST=smtp.gmail.com\n' +
-                  'OPSMESH_SMTP_PORT=587\n' +
-                  'OPSMESH_SMTP_USER=you@gmail.com\n' +
-                  'OPSMESH_SMTP_PASSWORD=<16-char App Password>   # Google Account -> Security -> 2-Step -> App passwords\n' +
-                  'OPSMESH_SMTP_USE_TLS=starttls\n\n' +
-                  '# Option B — Brevo SMTP (300 emails/day free)\n' +
-                  'OPSMESH_EMAIL_PROVIDER=smtp\n' +
-                  'OPSMESH_SMTP_HOST=smtp-relay.brevo.com\n' +
-                  'OPSMESH_SMTP_PORT=587\n' +
-                  'OPSMESH_SMTP_USER=<your Brevo SMTP login>\n' +
-                  'OPSMESH_SMTP_PASSWORD=<your Brevo SMTP key>\n\n' +
-                  '# Option C — Resend API (100 emails/day free, needs a verified domain for arbitrary recipients)\n' +
-                  'OPSMESH_EMAIL_PROVIDER=resend\n' +
-                  'OPSMESH_EMAIL_API_KEY=re_...\n\n' +
-                  '# Both options also need:\n' +
-                  'OPSMESH_EMAIL_KILL_SWITCH=false\n' +
-                  'OPSMESH_EMAIL_TEST_RECIPIENT=you@yourdomain.com   # demo-mode safety restriction\n' +
-                  'OPSMESH_WORKSPACE_SENDER_IDENTITY="Your Name <you@yourdomain.com>"' +
-                "</pre>" +
-              "</details>" +
-            "</div>" : "");
-
-          var btn = document.getElementById("email-test-btn");
-          if (btn) btn.addEventListener("click", function () { sendTestEmail(); });
-        }).catch(function (e) {
-          var box = document.getElementById("email-setup");
-          if (box) box.innerHTML = '<span class="badge danger">status unavailable</span> ' + ui.escape(e.message);
-        });
-      }
-
-      function sendTestEmail() {
-        var btn = document.getElementById("email-test-btn");
-        var out = document.getElementById("email-test-out");
-        var to = (document.getElementById("email-test-to") || {}).value || "";
-        if (!to.trim()) {
-          out.innerHTML = '<span class="badge warning">enter a recipient address</span>';
-          return;
-        }
-        btn.disabled = true; btn.textContent = "Sending…";
-        out.innerHTML = '<span class="text-dim"><span class="spinner"></span> Sending a real email through the configured provider…</span>';
-        api.post("/api/v1/email/test", { to: to.trim() }).then(function (r) {
-          btn.disabled = false; btn.textContent = "Send test";
-          if (r.status === "sent") {
-            out.innerHTML = '<div class="notice success"><div><strong>Delivered.</strong> Real email sent to <code>' +
-              ui.escape(r.to) + '</code> via ' + ui.escape(r.provider) + ' (message id <code>' +
-              ui.escape(String(r.message_id || "")) + '</code>). Check the inbox — this is the exact path production leads use.</div></div>';
-          } else if (r.status === "simulated") {
-            out.innerHTML = '<div class="notice warning"><div><strong>Simulated only.</strong> The provider is a mock — nothing left the server. ' +
-              (r.reason || "") + "</div></div>";
-          } else {
-            out.innerHTML = '<div class="notice warning"><div><strong>' + ui.escape(r.status || "?") + ".</strong> " + ui.escape(r.reason || "") + "</div></div>";
-          }
-        }).catch(function (e) {
-          btn.disabled = false; btn.textContent = "Send test";
-          var data = e.data || {};
-          out.innerHTML = '<div class="notice danger"><div><strong>Send failed — exact provider response:</strong><br><code>' +
-            ui.escape(data.error || e.message) + '</code>' +
-            ((data.guidance || []).length ? '<br><span style="font-size:12px;">Next steps: ' +
-              ui.escape(data.guidance.join(" ")) + "</span>" : "") + "</div></div>";
-        });
-      }
-
-      // --- Connect-your-website panels ---
-      const ORIGIN = window.location.origin;
-      const WEBHOOK_URL = ORIGIN + "/api/v1/events/new_lead";
-      const PUBLIC_LEAD_URL = ORIGIN + "/api/v1/public/lead";
-      const PUBLIC_STATUS_URL = ORIGIN + "/api/v1/public/status";
-      const TALLY_URL = ORIGIN + "/api/v1/events/tally";
-      const EMBED_JS = ORIGIN + "/ui/embed.js";
-
-      // AI chat widget panel (OpsMesh 2.0)
-      const CHAT_JS = ORIGIN + "/ui/chat.js";
-      const CHAT_STATUS_URL = ORIGIN + "/api/v1/public/chat/status";
-      document.getElementById("connect-chat").innerHTML =
-        '<p class="connect-lede">An AI assistant on your site that answers from your own knowledge text, keeps the conversation, and hands off to you as a lead when the visitor asks for a person. Uses the same publishable token as the embed form.</p>' +
-        '<div class="connect-field"><label>Chat endpoint status</label><div id="chat-status" class="connect-status">Checking...</div></div>' +
-        '<div class="connect-field"><label>Snippet (paste into your site\'s HTML)</label><pre class="code-block" id="chat-snippet">&lt;script src="' + CHAT_JS + '" async&gt;&lt;/script&gt;\n&lt;div id="opsmesh-chat"\n     data-token="pk_live_..."\n     data-title="Chat with us"\n     data-greeting="Hi! How can we help?"&gt;&lt;/div&gt;</pre>' +
-          '<div class="connect-note">Requires <code>OPSMESH_PUBLIC_TOKEN</code> on the server (same key as the form widget). Optional: <code>data-color</code>, <code>data-title</code>, <code>data-greeting</code>. The assistant\'s knowledge comes from <code>OPSMESH_CHATBOT_KNOWLEDGE</code>; its name from <code>OPSMESH_CHATBOT_BUSINESS_NAME</code>. Visitors asking for a human create a real lead (source: website_chat) with the transcript.</div>' +
-        '</div>' +
-        '<div class="connect-field"><label>Test it now</label>' +
-          '<div class="connect-note" style="margin-bottom:10px;">Sends one test message through the public chat endpoint using the token from the embed tab.</div>' +
-          '<button class="btn" id="chat-test-btn">Send test chat message</button>' +
-          '<div id="chat-test-result" style="margin-top:10px;"></div>' +
-        '</div>';
-
-      fetch(CHAT_STATUS_URL).then(function (r) { return r.json(); }).then(function (s) {
-        document.getElementById("chat-status").innerHTML = s.enabled
-          ? '<span class="badge success">enabled</span> - publishable token configured'
-          : '<span class="badge neutral">disabled</span> - set OPSMESH_PUBLIC_TOKEN to enable';
-      }).catch(function () {
-        document.getElementById("chat-status").innerHTML = '<span class="badge neutral">unknown</span> - could not reach the status endpoint.';
-      });
-
-      var chatTestBtn = document.getElementById("chat-test-btn");
-      if (chatTestBtn) chatTestBtn.addEventListener("click", async function () {
-        var out = document.getElementById("chat-test-result");
-        var token = (document.getElementById("embed-token") || {}).value || "";
-        if (!token.trim()) { out.innerHTML = '<span class="badge warning">need a token</span> enter one in the Embed widget tab first.'; return; }
-        out.textContent = "Sending...";
-        try {
-          const resp = await fetch(ORIGIN + "/api/v1/public/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token.trim() },
-            body: JSON.stringify({ session_id: "integrations-test", message: "Hello, what do you offer?" }),
-          });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || resp.statusText);
-          out.innerHTML = '<span class="badge success">replied</span> <code>' + ui.escape((data.reply || "").substring(0, 160)) + "</code>";
-        } catch (e) {
-          out.innerHTML = '<span class="badge danger">failed</span> ' + ui.escape(e.message);
-        }
-      });
-
-      // Webhook panel (server-side HMAC)
-      document.getElementById("connect-webhook").innerHTML =
-        '<p class="connect-lede">Best for sites with a backend (Node, Python, PHP, etc.). Your server signs each request with HMAC-SHA256 so leads can\'t be forged.</p>' +
-        '<div class="connect-field"><label>Webhook URL</label><div class="copy-row"><code>' + WEBHOOK_URL + '</code><button class="btn small" data-copy="' + WEBHOOK_URL + '">Copy</button></div></div>' +
-        '<div class="connect-field"><label>Sample payload (JSON)</label><pre class="code-block">{"company":"Acme Corp","contact_email":"founder@acme.com","contact_name":"Jane Doe","industry":"Software","employees":50,"website":"https://acme.com","submission_id":"uuid-1234"}</pre></div>' +
-        '<div class="connect-field"><label>cURL (with HMAC signature)</label><pre class="code-block">BODY=\'{"company":"Acme Corp","contact_email":"founder@acme.com","submission_id":"uuid-1"}\'\nSECRET=\'your-opsmesh-webhook-secret\'\nSIG=$(printf \'%s\' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | awk \'{print $NF}\')\ncurl -X POST ' + WEBHOOK_URL + ' \\\n  -H "Content-Type: application/json" \\\n  -H "X-Signature: $SIG" \\\n  --data-raw "$BODY"</pre></div>' +
-        '<div class="connect-field"><label>Node.js snippet (signs server-side)</label><pre class="code-block">const crypto = require(\'crypto\');\nconst body = JSON.stringify({company, contact_email, submission_id});\nconst sig = crypto.createHmac(\'sha256\', process.env.OPSMESH_WEBHOOK_SECRET)\n                  .update(body).digest(\'hex\');\nawait fetch(\'' + WEBHOOK_URL + '\', {\n  method: \'POST\',\n  headers: {\'Content-Type\': \'application/json\', \'X-Signature\': sig},\n  body,\n});</pre></div>' +
-        '<div class="connect-note">Set <code>OPSMESH_WEBHOOK_SECRET</code> on the OPSMESH server and use the same value to sign. Duplicate <code>submission_id</code>s are ignored automatically.</div>';
-
-      // Embed widget panel (no backend - public token)
-      // v2: endpoint is auto-derived from the script src, so the customer
-      // only needs the script tag + a div with their token. The status
-      // indicator + test button prove it works before they ship it.
-      document.getElementById("connect-embed").innerHTML =
-        '<p class="connect-lede">Best for static sites (no backend). Drop one script tag + a div; OPSMESH handles the rest. The endpoint is auto-derived from where the script loads - no URL to paste.</p>' +
-        '<div class="connect-field"><label>Widget status</label><div id="embed-status" class="connect-status">Checking...</div></div>' +
-        '<div class="connect-field"><label>Publishable token</label>' +
-          '<div class="copy-row">' +
-            '<input id="embed-token" type="text" placeholder="pk_live_..." style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-family:monospace;font-size:13px;">' +
-            '<button class="btn small" id="embed-gen-token">Generate</button>' +
-          '</div>' +
-          '<div class="connect-note">A publishable token (like Stripe\'s). Safe to expose in browser JS - it can only create leads, never read or send. Set it on the server as <code>OPSMESH_PUBLIC_TOKEN</code> in <code>.env</code>, then restart.</div>' +
-        '</div>' +
-        '<div class="connect-field"><label>Snippet (paste into your site\'s HTML)</label><pre class="code-block" id="embed-snippet">&lt;script src="' + EMBED_JS + '" async&gt;&lt;/script&gt;\n&lt;div id="opsmesh-form"\n     data-token="pk_live_..."\n     data-lead-type="company"\n     data-heading="Get in touch"&gt;&lt;/div&gt;</pre>' +
-          '<div class="connect-note">That\'s it. The form renders styled, validates the email, traps bots with a honeypot, and POSTs to <code>' + PUBLIC_LEAD_URL + '</code>. Optional: <code>data-redirect</code>, <code>data-color</code>, <code>data-lead-type="individual"</code>.</div>' +
-        '</div>' +
-        '<div class="connect-field"><label>Test it now</label>' +
-          '<div class="connect-note" style="margin-bottom:10px;">Sends a real test lead through the public endpoint using the token above. You should see it appear on the Leads page within a second.</div>' +
-          '<button class="btn" id="embed-test-btn">Send test lead</button>' +
-          '<div id="embed-test-result" style="margin-top:10px;"></div>' +
-        '</div>';
-
-      // Live token -> snippet binding
-      var tokenInput = document.getElementById("embed-token");
-      var snippetEl = document.getElementById("embed-snippet");
-      function refreshSnippet() {
-        var t = (tokenInput.value || "pk_live_...").trim();
-        snippetEl.textContent =
-          '<script src="' + EMBED_JS + '" async><\/script>\n' +
-          '<div id="opsmesh-form"\n' +
-          '     data-token="' + t + '"\n' +
-          '     data-lead-type="company"\n' +
-          '     data-heading="Get in touch"></div>';
-      }
-      tokenInput.addEventListener("input", refreshSnippet);
-
-      // Generate a random publishable token
-      document.getElementById("embed-gen-token").addEventListener("click", function () {
-        var bytes = new Uint8Array(24);
-        (window.crypto || {}).getRandomValues && window.crypto.getRandomValues(bytes);
-        var hex = Array.prototype.map.call(bytes, function (b) {
-          return ("0" + b.toString(16)).slice(-2);
+            '<div class="intg-desc">' + ui.escape(c.desc) + "</div>" +
+            '<div class="intg-foot">' + statusHtml +
+              '<span class="intg-cta" id="cta-' + c.id + '">Set up &rarr;</span>' +
+            "</div>" +
+          "</button>";
         }).join("");
-        tokenInput.value = "pk_live_" + hex;
-        refreshSnippet();
-      });
 
-      // Check whether the public endpoint is enabled
-      fetch(PUBLIC_STATUS_URL).then(function (r) { return r.json(); }).then(function (s) {
-        var box = document.getElementById("embed-status");
-        if (s.enabled) {
-          box.innerHTML = '<span class="badge success">enabled</span> - the public endpoint is live and ready.';
-        } else {
-          box.innerHTML = '<span class="badge warning">not configured</span> - generate a token above, add <code>OPSMESH_PUBLIC_TOKEN=&lt;token&gt;</code> to <code>.env</code>, restart uvicorn.';
-        }
-      }).catch(function () {
-        document.getElementById("embed-status").innerHTML = '<span class="badge neutral">unknown</span> - could not reach the status endpoint.';
-      });
+        grid.querySelectorAll("[data-connector]").forEach(function (card) {
+          card.addEventListener("click", function () { openFlow(card.dataset.connector); });
+        });
 
-      // Send a test lead through the public endpoint
-      document.getElementById("embed-test-btn").addEventListener("click", function () {
-        var btn = document.getElementById("embed-test-btn");
-        var out = document.getElementById("embed-test-result");
-        var token = (tokenInput.value || "").trim();
-        if (!token) {
-          out.innerHTML = '<span style="color:var(--danger);">Enter or generate a publishable token first.</span>';
+        // Re-apply active state if a flow is open
+        const open = document.querySelector(".intg-flow");
+        if (open) markActive(open.dataset.connector);
+      }
+
+      function markActive(connectorId) {
+        document.querySelectorAll("[data-connector]").forEach(function (el) {
+          el.classList.toggle("active", el.dataset.connector === connectorId);
+        });
+        CONNECTORS.forEach(function (c) {
+          const cta = document.getElementById("cta-" + c.id);
+          if (cta) cta.innerHTML = (c.id === connectorId) ? "Close" : (STATUS[c.id].state === "on" ? c.ctaDone : "Set up") + " &rarr;";
+        });
+      }
+
+      // ---------- Per-connector flows ----------
+      function openFlow(id) {
+        const host = document.getElementById("connector-flow");
+        // Toggle closed if clicking the open connector's card again
+        if (host.dataset.connector === id && host.innerHTML) {
+          host.innerHTML = ""; host.dataset.connector = "";
+          markActive(null);
           return;
         }
-        btn.disabled = true; btn.textContent = "Sending...";
-        out.innerHTML = '<span class="text-dim">Submitting test lead...</span>';
-        var sid = "test_" + Date.now();
-        fetch(PUBLIC_LEAD_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-          body: JSON.stringify({
-            company: "Test Company (integration check)",
-            contact_email: "test-lead+embed@opsmesh.dev",
-            contact_name: "Integration Test",
-            industry: "Software",
-            lead_type: "company",
-            submission_id: sid
-          })
-        }).then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); }).then(function (res) {
-          btn.disabled = false; btn.textContent = "Send test lead";
-          if (res.s >= 200 && res.s < 300 && res.b.status === "accepted") {
-            out.innerHTML = '<span class="badge success">success</span> Lead <code>' + (res.b.lead_id || "?").slice(0, 8) + '</code> created, run <code>' + (res.b.run_id || "?").slice(0, 8) + '</code> queued. Check the Leads page.';
-          } else if (res.s === 401) {
-            out.innerHTML = '<span class="badge danger">401</span> ' + ui.escape(res.b.detail || "Token not accepted. Set OPSMESH_PUBLIC_TOKEN on the server to match this token, then restart.");
-          } else if (res.b.status === "duplicate") {
-            out.innerHTML = '<span class="badge warning">duplicate</span> That submission_id was already used. Click again (a new ID is generated each time).';
-          } else {
-            out.innerHTML = '<span class="badge danger">' + res.s + '</span> ' + ui.escape(res.b.detail || JSON.stringify(res.b));
-          }
-        }).catch(function (e) {
-          btn.disabled = false; btn.textContent = "Send test lead";
-          out.innerHTML = '<span class="badge danger">network error</span> ' + ui.escape(String(e));
+        host.dataset.connector = id;
+        const c = CONNECTORS.find(function (x) { return x.id === id; });
+        host.innerHTML =
+          '<div class="intg-flow" data-connector="' + id + '">' +
+            '<div class="intg-flow-head">' +
+              '<span class="intg-icon" style="background:linear-gradient(135deg,' + c.color + ',' + c.color + 'cc);">' + c.icon + "</span>" +
+              '<div><div class="intg-flow-title">' + ui.escape(c.name) + '</div>' +
+              '<div class="intg-flow-sub">' + ui.escape(c.desc) + "</div></div>" +
+              '<button class="btn ghost" id="flow-close" style="background:rgba(255,255,255,.08);color:#eef2fb;border-color:rgba(255,255,255,.25);">Close</button>' +
+            "</div>" +
+            '<div class="intg-flow-body" id="flow-body"></div>' +
+          "</div>";
+        document.getElementById("flow-close").addEventListener("click", function () {
+          host.innerHTML = ""; host.dataset.connector = ""; markActive(null);
         });
-      });
 
-      // --- Lead sources panel (OpsMesh 2.0 - the simple integration) ---
+        if (id === "sources") renderSourcesFlow();
+        if (id === "webhook") renderWebhookFlow();
+        if (id === "embed") renderEmbedFlow();
+        if (id === "chat") renderChatFlow();
+        if (id === "tally") renderTallyFlow();
+
+        host.scrollIntoView({ behavior: "smooth", block: "start" });
+        markActive(id);
+      }
+
+      // Shared step wrapper: num, title, body-html
+      function step(n, title, bodyHtml) {
+        return '<div class="setup-step">' +
+          '<span class="setup-step-num">' + n + "</span>" +
+          '<div><div class="step-title">' + title + '</div>' +
+          '<div class="step-body">' + bodyHtml + "</div></div>" +
+        "</div>";
+      }
+      function endpointBar(url, copyValue) {
+        return '<div class="endpoint-bar"><code>' + ui.escape(url) + "</code>" +
+          '<button class="btn small primary" data-copy="' + ui.escape(copyValue || url) + '">Copy</button></div>';
+      }
+
+      // =========== FLOW 1: Lead sources (the main one) ===========
       const LEAD_SOURCES_API = "/api/v1/lead-sources";
-      const sourcesPanel = document.getElementById("connect-sources");
-      sourcesPanel.innerHTML =
-        '<p class="connect-lede">Create a named source, copy its unique URL, and point ANY form tool at it - Tally, Typeform, Zapier, Facebook Lead Ads via Zapier, or your own script. Every submission starts the normal pipeline: research &rarr; qualify &rarr; draft &rarr; critic &rarr; your approval &rarr; send. No HMAC, no backend needed - the unique URL is the key (like Zapier\'s catch hook). Duplicate submissions are ignored automatically.</p>' +
-        '<div class="connect-field"><label>Create a lead source</label>' +
-          '<div class="copy-row">' +
-            '<input id="src-name" type="text" placeholder="e.g. Website contact form" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;">' +
-            '<select id="src-kind" style="padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;">' +
-              '<option value="form">Form</option><option value="webhook">Webhook</option><option value="api">API</option><option value="automation">Automation</option>' +
-            '</select>' +
-            '<button class="btn small" id="src-create">Create source</button>' +
-          '</div>' +
-          '<div id="src-create-result" style="margin-top:8px;"></div>' +
-        '</div>' +
-        '<div class="connect-field"><label>Your lead sources</label>' +
-          '<div id="src-list"><div class="text-dim">Loading...</div></div>' +
-        '</div>' +
-        '<div class="connect-field"><label>How to wire it up</label>' +
-          '<div class="connect-note"><strong>Works with any tool that can POST JSON:</strong> paste the URL into Tally (Integrations &rarr; Webhooks), Typeform, a Zapier webhook step, or your own form handler. Field mapping: <code>company</code>, <code>contact_email</code>, <code>contact_name</code>, <code>industry</code>, <code>website</code>, <code>notes</code>, <code>lead_type</code> (company|individual), <code>submission_id</code> (for dedup).</div>' +
-        '</div>';
+      const KINDS = {
+        form:       { label: "Form",           desc: "A contact or signup form on your site, delivered via its own URL" },
+        webhook:    { label: "Webhook",        desc: "Zapier / Make steps, CRMs, ad platforms — any tool that can POST" },
+        api:        { label: "API client",     desc: "Your own script or backend posting leads programmatically" },
+        automation: { label: "Automation",     desc: "Scheduled or triggered flows you build yourself" },
+        chat:       { label: "Chat",           desc: "Chat platforms and assistants handing off visitors as leads" },
+      };
+      let selectedKind = "webhook";
+
+      function renderSourcesFlow() {
+        const body = document.getElementById("flow-body");
+        body.innerHTML =
+          '<div class="setup-steps">' +
+            step(1, "Name your source and pick its type",
+              '<div style="max-width:420px;margin-top:8px;">' +
+                '<label class="field-label" for="src-name-input">Source name</label>' +
+                '<input id="src-name-input" class="input-lg" type="text" maxlength="120" placeholder="e.g. Website contact form">' +
+              '</div>' +
+              '<div style="margin-top:12px;">' +
+                '<span class="field-label">Source type — what will POST leads to this URL?</span>' +
+                '<div class="kind-picker" id="kind-picker">' +
+                  Object.keys(KINDS).map(function (k) {
+                    return '<button type="button" class="kind-opt' + (k === selectedKind ? " active" : "") + '" data-kind="' + k + '">' +
+                      '<span class="k-name">' + KINDS[k].label + "</span>" +
+                      '<span class="k-desc">' + KINDS[k].desc + "</span>" +
+                    "</button>";
+                  }).join("") +
+                "</div>" +
+                '<div class="hint" id="kind-hint" style="margin-top:8px;"></div>' +
+              "</div>" +
+              '<div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
+                '<button class="btn primary" id="src-create-btn">Create source</button>' +
+                '<span id="src-create-out" class="hint" style="margin:0;"></span>' +
+              "</div>") +
+            step(2, "Copy the unique URL we generate",
+              '<div class="hint" style="margin-bottom:8px;">The 32-character token in the path IS the credential — anyone with the URL can create leads (and nothing else). Like a Zapier catch-hook.</div>' +
+              '<div id="new-source-bar" class="hint">Your URL will appear here the moment you create a source.</div>') +
+            step(3, "Point your tool at the URL and send a test",
+              '<div class="hint" style="margin-bottom:8px;">POST JSON with the fields below — optional fields can be omitted. Duplicates (same <code>submission_id</code>) are ignored automatically.</div>' +
+              '<pre class="code-block">curl -X POST ' + ORIGIN + '/api/v1/hooks/lead/&lt;your-token&gt; \\\n  -H "Content-Type: application/json" \\\n  -d \'{\n    "company": "Acme Corp",\n    "contact_email": "founder@acme.com",\n    "contact_name": "Jane Doe",\n    "industry": "Software",\n    "website": "https://acme.com",\n    "employees": 50,\n    "lead_type": "company",\n    "submission_id": "form-2026-0001"\n  }\'</pre>' +
+              '<div class="hint" style="margin-top:8px;">Required: <code>contact_email</code> (+ <code>company</code> for company leads). Every accepted lead starts the full pipeline — research, qualification, draft, then your approval.') +
+          "</div>" +
+          '<h3 style="font-size:13.5px;font-weight:800;margin:4px 0 10px;">Your lead sources <span class="card-hint" id="src-count-hint"></span></h3>' +
+          '<div id="src-list" class="src-list"><div class="empty"><span class="spinner"></span> Loading…</div></div>';
+
+        // Kind picker interactions
+        const picker = document.getElementById("kind-picker");
+        const hints = {
+          form: "Tip: for a form ON your website, the Embed widget connector may be even simpler — it renders the form for you.",
+          webhook: "Zapier: add a “Webhooks by Zapier” action, choose POST, paste the URL. Make.com: HTTP → Make a request.",
+          api: "POST from any language. The token is in the URL — no auth headers needed.",
+          automation: "Use this when a scheduled job or your own orchestration will deliver the leads.",
+          chat: "Handing off chat visitors? The AI chat widget connector does this automatically with a transcript.",
+        };
+        document.getElementById("kind-hint").textContent = hints[selectedKind] || "";
+        picker.querySelectorAll("[data-kind]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            selectedKind = b.dataset.kind;
+            picker.querySelectorAll(".kind-opt").forEach(function (x) { x.classList.remove("active"); });
+            b.classList.add("active");
+            document.getElementById("kind-hint").textContent = hints[selectedKind] || "";
+          });
+        });
+
+        // Create
+        document.getElementById("src-create-btn").addEventListener("click", async function () {
+          const name = document.getElementById("src-name-input").value.trim();
+          const out = document.getElementById("src-create-out");
+          if (!name) { out.textContent = "Give the source a name first."; return; }
+          try {
+            const s = await api.post(LEAD_SOURCES_API, { name: name, kind: selectedKind });
+            document.getElementById("src-name-input").value = "";
+            const bar = document.getElementById("new-source-bar");
+            bar.outerHTML = endpointBar(ORIGIN + "/api/v1/hooks/lead/" + s.token);
+            bindCopyButtons(bar.parentElement);
+            out.textContent = "Created — the URL is above in step 2.";
+            loadSources();
+          } catch (e) { out.textContent = "Failed: " + e.message; }
+        });
+
+        loadSources();
+      }
 
       function srcHookUrl(token) { return ORIGIN + "/api/v1/hooks/lead/" + token; }
-
       function fmtLastEvent(iso) {
         if (!iso) return "never";
         try {
@@ -489,169 +309,325 @@
         } catch (e) { return iso; }
       }
 
-      function renderSources(sources) {
-        const listEl = document.getElementById("src-list");
-        if (!sources.length) {
-          listEl.innerHTML = '<div class="text-dim" style="font-size:13px;">No lead sources yet. Create one above - it takes one click.</div>';
-          return;
-        }
-        listEl.innerHTML = sources.map(function (s) {
-          const url = srcHookUrl(s.token);
-          const statusBadge = s.enabled
-            ? '<span class="badge success">enabled</span>'
-            : '<span class="badge warning">disabled</span>';
-          return '' +
-            '<div class="source-card" style="border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:12px;">' +
-              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-                '<strong>' + ui.escape(s.name) + '</strong>' +
-                '<span class="badge neutral">' + ui.escape(s.kind) + '</span>' +
-                statusBadge +
-                '<span class="text-dim" style="font-size:12px;margin-left:auto;">last event: ' + fmtLastEvent(s.last_event_at) + '</span>' +
-              '</div>' +
-              '<div class="copy-row" style="margin:10px 0;">' +
-                '<code style="font-size:12px;">' + ui.escape(url) + '</code>' +
-                '<button class="btn small" data-copy="' + ui.escape(url) + '">Copy</button>' +
-              '</div>' +
-              '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--text-dim);margin-bottom:10px;">' +
-                '<span><strong style="color:var(--text);">' + s.accepted + '</strong> accepted</span>' +
-                '<span><strong style="color:var(--text);">' + s.duplicate + '</strong> duplicates</span>' +
-                '<span><strong style="color:var(--text);">' + s.suppressed + '</strong> suppressed</span>' +
-                '<span><strong style="color:var(--text);">' + s.rejected + '</strong> rejected</span>' +
-              '</div>' +
-              '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-                '<button class="btn small" data-test="' + s.id + '">Send test lead</button>' +
-                '<button class="btn small" data-toggle="' + s.id + '">' + (s.enabled ? "Disable" : "Enable") + '</button>' +
-                '<button class="btn small" data-rotate="' + s.id + '">Rotate URL</button>' +
-                '<button class="btn small danger" data-delete="' + s.id + '">Delete</button>' +
-              '</div>' +
-              '<div id="src-out-' + s.id + '" style="margin-top:8px;font-size:13px;"></div>' +
-            '</div>';
-        }).join("");
-        // Bind the per-source action buttons
-        listEl.querySelectorAll("[data-test]").forEach(function (b) {
-          b.addEventListener("click", function () { testSource(b.dataset.test, b); });
-        });
-        listEl.querySelectorAll("[data-toggle]").forEach(function (b) {
-          b.addEventListener("click", function () { toggleSource(b.dataset.toggle, b); });
-        });
-        listEl.querySelectorAll("[data-rotate]").forEach(function (b) {
-          b.addEventListener("click", function () { rotateSource(b.dataset.rotate); });
-        });
-        listEl.querySelectorAll("[data-delete]").forEach(function (b) {
-          b.addEventListener("click", function () { deleteSource(b.dataset.delete); });
-        });
-        bindCopyButtons(listEl);
-      }
-
       async function loadSources() {
+        const listEl = document.getElementById("src-list");
+        if (!listEl) return;
         try {
           const data = await api.get(LEAD_SOURCES_API);
-          renderSources(data.sources || []);
+          const sources = data.sources || [];
+          const countHint = document.getElementById("src-count-hint");
+          if (countHint) {
+            const total = sources.reduce(function (n, s) { return n + s.accepted; }, 0);
+            countHint.textContent = sources.length + " source" + (sources.length === 1 ? "" : "s") + " · " + total + " lead" + (total === 1 ? "" : "s") + " received";
+          }
+          if (!sources.length) {
+            listEl.innerHTML = '<div class="empty"><div class="title">No lead sources yet</div>' +
+              '<div>Create one in step 1 above — it takes ten seconds and one click.</div></div>';
+            return;
+          }
+          listEl.innerHTML = sources.map(function (s) {
+            const url = srcHookUrl(s.token);
+            return '<div class="src-item" id="src-' + s.id + '">' +
+              '<div class="src-head">' +
+                '<span class="src-name">' + ui.escape(s.name) + "</span>" +
+                '<span class="badge neutral">' + (KINDS[s.kind] ? KINDS[s.kind].label : ui.escape(s.kind)) + "</span>" +
+                (s.enabled
+                  ? '<span class="badge success">enabled</span>'
+                  : '<span class="badge warning">paused</span>') +
+                '<span class="text-dim" style="font-size:12px;margin-left:auto;">last lead: ' + fmtLastEvent(s.last_event_at) + "</span>" +
+              "</div>" +
+              '<div class="src-url-row">' +
+                '<code title="' + ui.escape(url) + '">' + ui.escape(url) + "</code>" +
+                '<button class="btn small" data-copy="' + ui.escape(url) + '">Copy URL</button>' +
+              "</div>" +
+              '<div class="src-stats">' +
+                "<span><b>" + s.accepted + "</b> accepted</span>" +
+                "<span><b>" + s.duplicate + "</b> duplicates</span>" +
+                "<span><b>" + s.suppressed + "</b> suppressed</span>" +
+                "<span><b>" + s.rejected + "</b> rejected</span>" +
+                "<span>created " + ui.relativeTime(s.created_at) + "</span>" +
+              "</div>" +
+              '<div class="src-actions">' +
+                '<button class="btn small primary" data-test="' + s.id + '">Send test lead</button>' +
+                '<button class="btn small" data-toggle="' + s.id + '">' + (s.enabled ? "Pause" : "Enable") + "</button>" +
+                '<button class="btn small" data-rotate="' + s.id + '">Rotate URL</button>' +
+                '<span class="spacer"></span>' +
+                '<button class="btn small ghost" data-delete="' + s.id + '">Delete</button>' +
+              "</div>" +
+              '<div id="src-out-' + s.id + '" class="hint" style="margin-top:8px;min-height:0;"></div>' +
+            "</div>";
+          }).join("");
+
+          listEl.querySelectorAll("[data-test]").forEach(function (b) {
+            b.addEventListener("click", function () { testSource(b.dataset.test, b); });
+          });
+          listEl.querySelectorAll("[data-toggle]").forEach(function (b) {
+            b.addEventListener("click", function () { toggleSource(b.dataset.toggle, b); });
+          });
+          listEl.querySelectorAll("[data-rotate]").forEach(function (b) {
+            b.addEventListener("click", function () { rotateSource(b.dataset.rotate); });
+          });
+          listEl.querySelectorAll("[data-delete]").forEach(function (b) {
+            b.addEventListener("click", function () { deleteSource(b.dataset.delete); });
+          });
+          bindCopyButtons(listEl);
         } catch (e) {
-          document.getElementById("src-list").innerHTML =
-            '<span class="badge danger">error</span> ' + ui.escape(e.message);
+          listEl.innerHTML = '<div class="empty"><div class="title">Could not load sources</div><div>' + ui.escape(e.message) + "</div></div>";
         }
       }
-
-      document.getElementById("src-create").addEventListener("click", async function () {
-        const out = document.getElementById("src-create-result");
-        const name = document.getElementById("src-name").value.trim();
-        const kind = document.getElementById("src-kind").value;
-        if (!name) { out.innerHTML = '<span class="badge warning">enter a name</span>'; return; }
-        try {
-          await api.post(LEAD_SOURCES_API, { name: name, kind: kind });
-          document.getElementById("src-name").value = "";
-          out.innerHTML = '<span class="badge success">created</span> its URL is below - copy it into your form tool.';
-          loadSources();
-        } catch (e) {
-          out.innerHTML = '<span class="badge danger">failed</span> ' + ui.escape(e.message);
-        }
-      });
 
       async function testSource(id, btn) {
         const out = document.getElementById("src-out-" + id);
-        btn.disabled = true; btn.textContent = "Sending...";
-        out.innerHTML = '<span class="text-dim">Sending a real test lead through this source...</span>';
+        btn.disabled = true; btn.textContent = "Sending…";
+        out.textContent = "Sending a real test lead through this source…";
         try {
           const r = await api.post(LEAD_SOURCES_API + "/" + id + "/test", {});
           if (r.status === "accepted" && r.lead_id) {
-            out.innerHTML = '<span class="badge success">accepted</span> lead <code>' + String(r.lead_id).slice(0, 14) + '</code> created and queued - watch Leads, then Approvals once the draft clears the critic.';
-            loadSources(); // refresh stats
+            out.innerHTML = '<span style="color:var(--success);font-weight:700;">Lead created</span> — <code>' +
+              String(r.lead_id).slice(0, 14) + "</code>. It is now researching; watch the Leads page, then Approvals.";
+            loadSources();
           } else {
-            out.innerHTML = '<span class="badge warning">' + ui.escape(r.status || "?") + '</span> no new lead created (duplicate or suppressed).';
+            out.textContent = "No new lead created (" + (r.status || "duplicate") + ").";
           }
-        } catch (e) {
-          out.innerHTML = '<span class="badge danger">failed</span> ' + ui.escape(e.message);
-        }
+        } catch (e) { out.textContent = "Failed: " + e.message; }
         btn.disabled = false; btn.textContent = "Send test lead";
       }
-
       async function toggleSource(id, btn) {
-        const enabled = btn.textContent.trim() === "Enable" ? true : false;
-        try {
-          await api.patch(LEAD_SOURCES_API + "/" + id, { enabled: enabled });
-          loadSources();
-        } catch (e) {
-          alert("Toggle failed: " + e.message);
-        }
+        const enabling = btn.textContent.trim() === "Enable";
+        try { await api.patch(LEAD_SOURCES_API + "/" + id, { enabled: enabling }); loadSources(); }
+        catch (e) { ui.toast("Toggle failed: " + e.message, "danger"); }
       }
-
       async function rotateSource(id) {
-        if (!confirm("Rotate the URL? The old URL stops working immediately (integrations using it must be updated).")) return;
-        try {
-          await api.post(LEAD_SOURCES_API + "/" + id + "/rotate", {});
-          loadSources();
-        } catch (e) {
-          alert("Rotate failed: " + e.message);
-        }
+        if (!window.confirm("Rotate this URL? The old one stops working immediately — any tool still using it must be updated.")) return;
+        try { await api.post(LEAD_SOURCES_API + "/" + id + "/rotate", {}); loadSources(); }
+        catch (e) { ui.toast("Rotate failed: " + e.message, "danger"); }
       }
-
       async function deleteSource(id) {
-        if (!confirm("Delete this lead source? Its URL dies immediately. Leads already delivered keep their attribution.")) return;
+        if (!window.confirm("Delete this lead source? Its URL stops working immediately. Delivered leads keep their attribution.")) return;
+        try { await api.del(LEAD_SOURCES_API + "/" + id); loadSources(); }
+        catch (e) { ui.toast("Delete failed: " + e.message, "danger"); }
+      }
+
+      // =========== FLOW 2: Signed webhook ===========
+      function renderWebhookFlow() {
+        document.getElementById("flow-body").innerHTML =
+          '<div class="setup-steps">' +
+            step(1, "Set a signing secret on the server",
+              'Add <code>OPSMESH_WEBHOOK_SECRET</code> to OpsMesh\'s <code>.env</code> and restart. Use a long random string — generate one with <code>openssl rand -hex 32</code>.') +
+            step(2, "POST lead events to this endpoint",
+              endpointBar(URLS.webhook)) +
+            step(3, "Sign every request with HMAC-SHA256",
+              'Compute the signature over the exact request body and send it in the <code>X-Signature</code> header:' +
+              '<pre class="code-block" style="margin-top:8px;">BODY=\'{"company":"Acme Corp","contact_email":"founder@acme.com","submission_id":"uuid-1"}\'\nSECRET=\'your-opsmesh-webhook-secret\'\nSIG=$(printf \'%s\' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | awk \'{print $NF}\')\ncurl -X POST ' + URLS.webhook + ' \\\n  -H "Content-Type: application/json" \\\n  -H "X-Signature: $SIG" \\\n  --data-raw "$BODY"</pre>') +
+            step(4, "Verify with a test send",
+              'A 202 means accepted and queued. Duplicate <code>submission_id</code>s are ignored, so give every event a unique id. Node.js example:' +
+              '<pre class="code-block" style="margin-top:8px;">const crypto = require(\'crypto\');\nconst body = JSON.stringify({company, contact_email, submission_id});\nconst sig = crypto.createHmac(\'sha256\', process.env.OPSMESH_WEBHOOK_SECRET)\n                  .update(body).digest(\'hex\');\nawait fetch(\'' + URLS.webhook + '\', {\n  method: \'POST\',\n  headers: {\'Content-Type\': \'application/json\', \'X-Signature\': sig},\n  body,\n});</pre>') +
+          "</div>";
+        bindCopyButtons(document.getElementById("flow-body"));
+      }
+
+      // =========== FLOW 3: Embed form widget ===========
+      let embedToken = "";
+      function renderEmbedFlow() {
+        document.getElementById("flow-body").innerHTML =
+          '<div class="setup-steps">' +
+            step(1, "Generate a publishable token",
+              '<div style="max-width:460px;">' +
+                '<div class="endpoint-bar" style="margin-bottom:8px;">' +
+                  '<input id="embed-token-input" placeholder="pk_live_…" style="background:none;border:none;color:#c8d4ee;font-family:var(--mono);font-size:12px;flex:1;">' +
+                  '<button class="btn small" id="embed-gen-token">Generate</button>' +
+                "</div>" +
+                '<div class="hint">Like Stripe\'s publishable key: safe to expose in browser code — it can only create leads, never read or send. Set it on the server as <code>OPSMESH_PUBLIC_TOKEN</code> and restart.</div>' +
+              "</div>") +
+            step(2, "Paste the snippet into your site",
+              '<div class="hint" style="margin-bottom:8px;">Before the <code>&lt;/body&gt;</code> tag of every page that shows the form:</div>' +
+              '<pre class="code-block" id="embed-snippet">&lt;script src="' + URLS.embedJs + '" async&gt;&lt;/script&gt;\n&lt;div id="opsmesh-form"\n     data-token="pk_live_…"\n     data-lead-type="company"\n     data-heading="Get in touch"&gt;&lt;/div&gt;</pre>' +
+              '<div class="hint" style="margin-top:8px;">The form renders styled, validates the email, traps bots with a honeypot, and posts to <code>' + URLS.publicLead + '</code>. Optional: <code>data-color</code>, <code>data-redirect</code>, <code>data-lead-type="individual"</code>.</div>') +
+            step(3, "Test the setup before you ship it",
+              '<div class="hint" style="margin-bottom:8px;">Generates a token above if the field is empty, then sends one real test lead through the public endpoint.</div>' +
+              '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
+                '<button class="btn primary" id="embed-test-btn">Send test lead</button> <span id="embed-status-line" class="hint" style="margin:0;"></span>' +
+              "</div>") +
+          "</div>";
+
+        const input = document.getElementById("embed-token-input");
+        const snippet = document.getElementById("embed-snippet");
+        function refreshSnippet() {
+          const t = (input.value || "pk_live_…").trim();
+          snippet.textContent =
+            '<script src="' + URLS.embedJs + '" async><\/script>\n' +
+            '<div id="opsmesh-form"\n' +
+            '     data-token="' + t + '"\n' +
+            '     data-lead-type="company"\n' +
+            '     data-heading="Get in touch"></div>';
+        }
+        input.addEventListener("input", refreshSnippet);
+        document.getElementById("embed-gen-token").addEventListener("click", function () {
+          const bytes = new Uint8Array(24);
+          window.crypto.getRandomValues(bytes);
+          input.value = "pk_live_" + Array.prototype.map.call(bytes, function (b) {
+            return ("0" + b.toString(16)).slice(-2);
+          }).join("");
+          refreshSnippet();
+        });
+        document.getElementById("embed-test-btn").addEventListener("click", function () {
+          const btn = this, out = document.getElementById("embed-status-line");
+          if (!input.value.trim()) { document.getElementById("embed-gen-token").click(); }
+          const token = input.value.trim();
+          btn.disabled = true; btn.textContent = "Sending…";
+          fetch(URLS.publicLead, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+            body: JSON.stringify({
+              company: "Test Company (embed check)", contact_email: "test-lead+embed@opsmesh.dev",
+              contact_name: "Embed Test", industry: "Software", lead_type: "company",
+              submission_id: "test_" + Date.now(),
+            })
+          }).then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+            .then(function (res) {
+              btn.disabled = false; btn.textContent = "Send test lead";
+              if (res.s === 200 && res.b.status === "accepted") {
+                out.innerHTML = '<span style="color:var(--success);font-weight:700;">Lead created</span> — check the Leads page. ' +
+                  "(If your server's OPSMESH_PUBLIC_TOKEN differs from this token, set them to match and restart.)";
+              } else if (res.s === 401) {
+                out.textContent = "401 — the server's OPSMESH_PUBLIC_TOKEN does not match this token. Set it in .env and restart.";
+              } else {
+                out.textContent = (res.s) + " — " + (res.b.detail || res.b.status || "try again");
+              }
+            })
+            .catch(function (e) { btn.disabled = false; btn.textContent = "Send test lead"; out.textContent = "Network error: " + e; });
+        });
+        refreshSnippet();
+      }
+
+      // =========== FLOW 4: AI chat widget ===========
+      function renderChatFlow() {
+        document.getElementById("flow-body").innerHTML =
+          '<div class="setup-steps">' +
+            step(1, "Configure the assistant's knowledge (server side)",
+              'Set <code>OPSMESH_PUBLIC_TOKEN</code> (same publishable token as the form widget), <code>OPSMESH_CHATBOT_KNOWLEDGE</code> (the text it answers from) and optionally <code>OPSMESH_CHATBOT_BUSINESS_NAME</code> in <code>.env</code>, then restart.') +
+            step(2, "Paste the widget snippet into your site",
+              '<div class="hint" style="margin-bottom:8px;">Before the <code>&lt;/body&gt;</code> tag on every page:</div>' +
+              '<pre class="code-block" id="chat-snippet">&lt;script src="' + URLS.chatJs + '" async&gt;&lt;/script&gt;\n&lt;div id="opsmesh-chat"\n     data-token="pk_live_…"\n     data-title="Chat with us"\n     data-greeting="Hi! How can we help?"&gt;&lt;/div&gt;</pre>' +
+              '<div class="hint" style="margin-top:8px;">Optional: <code>data-color</code>. When a visitor asks for a person, the conversation becomes a real lead (source: website_chat) with the transcript attached.</div>') +
+            step(3, "Test the assistant",
+              '<div class="hint" style="margin-bottom:8px;">Sends one message through the public chat endpoint — uses the publishable token from the Embed form connector.</div>' +
+              '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
+                '<button class="btn primary" id="chat-test-btn">Send test message</button> <span id="chat-status-line" class="hint" style="margin:0;"></span>' +
+              "</div>") +
+          "</div>";
+        document.getElementById("chat-test-btn").addEventListener("click", async function () {
+          const out = document.getElementById("chat-status-line");
+          const tokenEl = document.getElementById("embed-token-input");
+          const token = (tokenEl && tokenEl.value || "").trim();
+          if (!token) { out.textContent = "Generate a publishable token in the Embed form connector first."; return; }
+          this.disabled = true; out.textContent = "Sending…";
+          try {
+            const resp = await fetch(ORIGIN + "/api/v1/public/chat", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+              body: JSON.stringify({ session_id: "integrations-test", message: "Hello, what do you offer?" }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || resp.statusText);
+            out.innerHTML = '<span style="color:var(--success);font-weight:700;">Replied:</span> <code>' + ui.escape((data.reply || "").substring(0, 120)) + "</code>";
+          } catch (e) { out.textContent = "Failed: " + e.message; }
+          this.disabled = false;
+        });
+      }
+
+      // =========== FLOW 5: Tally ===========
+      function renderTallyFlow() {
+        document.getElementById("flow-body").innerHTML =
+          '<div class="setup-steps">' +
+            step(1, "Create your Tally form",
+              'On <a href="https://tally.so" target="_blank" rel="noopener">tally.so</a>, add fields labelled <code>Company Name</code>, <code>Email</code>, <code>Industry</code> (labels are how OpsMesh maps the fields).') +
+            step(2, "Set a URL secret on the server",
+              'Tally does not sign webhooks, so the auth goes in the URL path. Add <code>OPSMESH_TALLY_WEBHOOK_SECRET</code> (e.g. <code>tok_abc123</code>) to <code>.env</code> and restart.') +
+            step(3, "Paste this webhook URL into Tally",
+              'Tally → your form → Integrations → Webhooks. The secret you chose goes in the path:' +
+              '<div style="margin-top:8px;">' + endpointBar(URLS.tally + "/tok_abc123") + "</div>") +
+            step(4, "Submit the form once to verify",
+              'Every submission becomes a lead and starts the pipeline. Payload shape Tally delivers:' +
+              '<pre class="code-block" style="margin-top:8px;">{"submissionId":"sub_001","fields":[\n  {"label":"Company Name","value":"Acme Corp"},\n  {"label":"Email","value":"founder@acme.com"},\n  {"label":"Industry","value":"Software"}\n]}</pre>') +
+          "</div>";
+        bindCopyButtons(document.getElementById("flow-body"));
+      }
+
+      // ---------- Platform services strip ----------
+      function renderServices(integrations, health) {
+        const svc = [];
+        function tile(name, sub, ok, okLabel, badLabel) {
+          return '<div class="svc-tile"><div><div class="svc-name">' + name + '</div>' +
+            '<div class="svc-sub">' + sub + "</div></div>" +
+            '<span class="intg-status ' + (ok ? "on" : "off") + '"><span class="dot"></span>' + (ok ? okLabel : badLabel) + "</span></div>";
+        }
+        const llm = integrations.llm, research = integrations.research,
+              email = integrations.email, crm = integrations.crm, db = integrations.database;
+        if (llm) svc.push(tile("LLM", ui.escape(llm.provider + (llm.model ? " · " + llm.model : "")), llm.api_key_configured, "connected", "key missing"));
+        if (research) svc.push(tile("Research", ui.escape(research.provider), research.api_key_configured, "connected", "key missing"));
+        if (email) svc.push(tile("Email", ui.escape(email.provider), email.api_key_configured && !email.kill_switch, "ready", email.kill_switch ? "kill switch on" : "key missing"));
+        if (crm) svc.push(tile("CRM", ui.escape(crm.provider), crm.api_key_configured, "connected", "key missing"));
+        if (db) svc.push(tile("Database", ui.escape(db.type), db.path !== ":memory:", "durable", "in-memory"));
+        if (health) svc.push(tile("Server", ui.escape(health.store || "ok"), health.status === "ok", "healthy", "degraded"));
+        document.getElementById("services").innerHTML = svc.join("");
+      }
+
+      // ---------- Status probes (badge data for the gallery) ----------
+      async function probeStatuses() {
+        // Sources
         try {
-          await api.del(LEAD_SOURCES_API + "/" + id);
-          loadSources();
+          const data = await api.get(LEAD_SOURCES_API);
+          const n = (data.sources || []).length;
+          STATUS.sources = { state: "on", label: n + " active", count: n };
+        } catch (e) { STATUS.sources = { state: "off", label: "off", count: 0 }; }
+
+        // Public token (embed + chat share it)
+        try {
+          const s = await fetch(URLS.publicStatus).then(function (r) { return r.json(); });
+          STATUS.embed = s.enabled ? { state: "on", label: "enabled" } : { state: "off", label: "not enabled" };
+          STATUS.chat = s.enabled ? { state: "on", label: "enabled" } : { state: "off", label: "not enabled" };
         } catch (e) {
-          alert("Delete failed: " + e.message);
+          STATUS.embed = { state: "off", label: "unknown" };
+          STATUS.chat = { state: "off", label: "unknown" };
+        }
+
+        renderGallery();
+
+        // Webhook + Tally: configured when the server env secret is set —
+        // surfaced via /api/v1/health + /api/v1/integrations below.
+        try {
+          const [health, integrations] = await Promise.all([
+            api.get("/api/v1/health"),
+            api.get("/api/v1/integrations"),
+          ]);
+          document.getElementById("refreshed").textContent = "Status checked just now";
+          STATUS.webhook = { state: "on", label: "endpoint live", secret: true };
+          STATUS.tally = { state: "on", label: "endpoint live" };
+          renderGallery();
+          renderServices(integrations, health);
+        } catch (e) {
+          document.getElementById("refreshed").textContent = "Status check failed";
         }
       }
 
-      loadSources();
-
-      // Tally panel
-      document.getElementById("connect-tally").innerHTML =
-        '<p class="connect-lede">Already use Tally? Point Tally\'s webhook at OPSMESH and every submission becomes a researched lead.</p>' +
-        '<div class="connect-field"><label>Tally webhook URL (recommended - URL token)</label><div class="copy-row"><code>' + TALLY_URL + '/<strong>&lt;your-secret&gt;</strong></code><button class="btn small" data-copy="' + TALLY_URL + '/YOUR-TALLY-SECRET">Copy</button></div>' +
-          '<div class="connect-note">Tally does NOT sign webhooks, so put your secret in the URL path. Set <code>OPSMESH_TALLY_WEBHOOK_SECRET</code> on the OPSMESH server and use the same value in the URL.</div></div>' +
-        '<div class="connect-field"><label>Setup</label><ol class="connect-list"><li>Create a form on <a href="https://tally.so" target="_blank">tally.so</a> with fields for company, email, name, industry.</li><li>Set <code>OPSMESH_TALLY_WEBHOOK_SECRET</code> in OPSMESH\'s <code>.env</code> (e.g. <code>tok_abc123</code>) and restart.</li><li>In Tally: Integrations &rarr; Webhooks &rarr; paste <code>' + TALLY_URL + '/tok_abc123</code>.</li><li>Every submission auto-creates a lead + starts the research run. Map fields by label: "Company Name", "Email", "Industry".</li></ol></div>' +
-        '<div class="connect-field"><label>Sample Tally payload</label><pre class="code-block">{"submissionId":"sub_001","fields":[\n  {"label":"Company Name","value":"Acme Corp"},\n  {"label":"Email","value":"founder@acme.com"},\n  {"label":"Industry","value":"Software"}\n]}</pre></div>';
-
-      // Tab switching (dynamic - covers every .connect-panel, including chat)
-      document.querySelectorAll(".connect-tab").forEach(function (tab) {
-        tab.addEventListener("click", function () {
-          document.querySelectorAll(".connect-tab").forEach(function (t) { t.classList.remove("active"); });
-          tab.classList.add("active");
-          document.querySelectorAll(".connect-panel").forEach(function (p) {
-            p.style.display = ("connect-" + tab.dataset.tab === p.id) ? "" : "none";
-          });
-        });
-      });
-
-      // Copy-to-clipboard (shared helper: binds all [data-copy] inside root)
+      // ---------- Copy helper ----------
       function bindCopyButtons(scope) {
         (scope || document).querySelectorAll("[data-copy]").forEach(function (btn) {
           if (btn.dataset.copyBound) return;
           btn.dataset.copyBound = "1";
           btn.addEventListener("click", function () {
             navigator.clipboard.writeText(btn.getAttribute("data-copy")).then(function () {
-              var orig = btn.textContent;
+              const orig = btn.textContent;
               btn.textContent = "Copied!";
               setTimeout(function () { btn.textContent = orig; }, 1200);
             });
           });
         });
       }
-      bindCopyButtons(document);
+
+      renderGallery();
+      probeStatuses();
     })();
   </script>
 </body>

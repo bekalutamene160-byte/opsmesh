@@ -1,7 +1,7 @@
 # OPSMESH
 
 [![CI](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-949%20passed-brightgreen)](#testing)
+[![Tests](https://img.shields.io/badge/tests-970%20passed-brightgreen)](#testing)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](#platform-support)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -29,7 +29,7 @@ OPSMESH researches each inbound lead, qualifies it, drafts a personalized outrea
 | --- | --- |
 | ![Approvals](docs/screenshots/approvals.png) | ![Runs](docs/screenshots/runs.png) |
 
-| Activity — email + lead history timeline | About & docs (2.4) — the whole story in one page |
+| Activity — email + lead history timeline | Integrations (2.4.2) — connector gallery with guided setup |
 | --- | --- |
 | ![Activity](docs/screenshots/activity.png) | ![About](docs/screenshots/about.png) |
 
@@ -497,7 +497,7 @@ Gate 1 (AWAITING_EVIDENCE_REVIEW) pauses when research is insufficient. Gate 2 (
 ```bash
 # Unit + integration tests (mock providers)
 python -m pytest tests/ -q
-# 949 passed, 5 skipped (including the lead-sources API, the Resend
+# 970 passed, 5 skipped (including the lead-sources API, the Resend
 # delivery-webhook suite, the full fake-Resend E2E loop, the cross-platform
 # SQLite cancellation-safety regressions, the durability-by-default suite,
 # and the deploy-permission-fix regressions)
@@ -525,8 +525,8 @@ OpsMesh 2.4 is verified on **both** dependency generations, so a fresh
 
 | Matrix | Python | fastapi / starlette | Suite result |
 | --- | --- | --- | --- |
-| Pinned (`requirements.txt`) | 3.11 – 3.12 | 0.115.6 / 0.41.x | 949 passed, 5 skipped |
-| Latest (Dec 2026) | 3.13 | 0.168.x / 1.11.x | 949 passed, 5 skipped |
+| Pinned (`requirements.txt`) | 3.11 – 3.12 | 0.115.6 / 0.41.x | 970 passed, 5 skipped |
+| Latest (Dec 2026) | 3.13 | 0.168.x / 1.11.x | 970 passed, 5 skipped |
 
 Windows-specific notes (all fixed in 2.3.1 — see
 [UPGRADE-2.3.1-HOTFIX-REPORT.md](UPGRADE-2.3.1-HOTFIX-REPORT.md)):

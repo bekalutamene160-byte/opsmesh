@@ -489,7 +489,7 @@ def create_app(
     app = FastAPI(
         title="OPSMESH",
         description="Evidence-aware, human-supervised B2B Lead-to-Opportunity Operations Agent",
-        version="2.4.1",
+        version="2.4.2",
         lifespan=lifespan,
     )
 

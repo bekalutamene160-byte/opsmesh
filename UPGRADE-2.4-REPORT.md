@@ -1,117 +1,125 @@
-# OpsMesh 2.4.1 — Deploy Fix + Feature Removal
+# OpsMesh 2.4.2 — Integrations Redesign, Readable About, Mobile Fix
 
-Two things happened after 2.4.0 shipped, both from real feedback:
+Three owner-reported issues, fixed and browser-verified:
 
-1. **The Render deploy crashed** (`PermissionError: './data'`) — fixed, with
-   a regression test and a plain-English error for the whole failure class.
-2. **The 2.4 email approval-links feature was removed** at the owner's
-   request. Approvals live in the dashboard, as before.
+1. **"About page notes are not readable — blurred, not professional."**
+2. **"Remove the email delivery notes from the Integrations page — only
+   the website and other integrations must be shown."**
+3. **"After picking API/webhook/… in lead sources, the rest is not clear."**
 
-Everything else from 2.4 — durable-by-default storage, the About & docs
-page, the UI cleanup, the competitor-verified README — stays.
+Plus one issue we found ourselves while verifying: **the app had no
+navigation on phones** and several pages overflowed horizontally at
+375px. Both fixed.
+
+Everything else from 2.4.1 (the Render deploy fix, durable storage) is
+untouched.
 
 ---
 
-## 1. The Render crash, root-caused
+## 1. About page — readable and professional
 
-```
-File "/app/opsmesh/adapters/db/connection.py", line 84, in init_db
-    os.makedirs(db_dir, exist_ok=True)
-PermissionError: [Errno 13] Permission denied: './data'
-ERROR:    Application startup failed. Exiting.   → crash loop
-```
+**Root cause of the "blurred" look:** the page used inline style
+fallbacks for CSS variables that don't exist in the design system
+(`--text-dim`, `--bg-2`, `--line`). Browsers fell back to literal
+washed-out grays, and the "pipeline" was ASCII box-drawing art in a
+`<pre>` that wrapped illegibly at small sizes.
 
-The Dockerfile creates a non-root `opsmesh` user (good practice) and sets
-`WORKDIR /app` — but `/app` is owned by **root**. The 2.4 durability default
-writes SQLite to `./data/opsmesh.db`, so the very first thing the app does
-at startup is create `./data`… as a user that may not write to `/app`.
-Boot fails before the server ever binds a port.
+**The 2.4.2 page:**
 
-**The fix (two layers):**
+- Body copy renders through design-system classes (`doc-lead`, `doc-body`)
+  — body text is `#47536b` on `#f4f6fb`: **7.15:1 contrast** (WCAG AA
+  needs 4.5). Titles are 16.5:1.
+- The ASCII pipeline is now styled chips (`pipe-chip`) that wrap cleanly
+  on any screen, with the two human gates highlighted.
+- "What an approval guarantees" is a numbered list instead of a dense
+  paragraph blob; "What OpsMesh is" leads with four feature tiles.
+- Six sections total, verified by `tests/unit/test_ui_redesign_242.py`
+  (including an assertion that the unknown-variable fallbacks never come
+  back).
 
-- **Dockerfile** — pre-create the directory at build time, when the build
-  still runs as root, and hand it to the app user:
+## 2. Integrations page — connectors only
 
-  ```dockerfile
-  COPY --chown=opsmesh:opsmesh . .
-  RUN mkdir -p /app/data && chown opsmesh:opsmesh /app/data && chmod 755 /app/data
-  USER opsmesh
-  ```
+The email-delivery admin card (status table, SMTP recipes, test-send
+button) is **removed from the UI** on both the Integrations page and the
+Settings page. What remains, following the Zapier / HubSpot marketplace
+pattern:
 
-- **`init_db()`** — if the database directory can't be created for ANY
-  reason (non-root user, read-only volume, a file squatting on the path),
-  startup now fails with a message a human can act on:
+- **Connector gallery** — five cards (Lead sources, Signed webhook,
+  Embed form widget, AI chat widget, Tally forms), each with icon,
+  category, one-line description, and a **live status** ("0 active",
+  "endpoint live", "not enabled") probed from the real endpoints.
+- **Per-connector setup flow** — clicking a card opens numbered steps
+  (the Typeform/Tally webhook pattern): set the secret → copy the
+  endpoint (read-only bar + Copy button) → paste the payload/curl
+  example → run a one-click test.
+- **Platform services strip** — a compact status row for LLM, Research,
+  Email, CRM, Database, Server (the provider *status* stays visible;
+  only the email *administration* UI is gone).
+- The email test-send API (`/api/v1/email/test`) still exists for
+  programmatic checks and is covered by its own tests — only the page UI
+  was removed, per the request.
 
-  ```
-  RuntimeError: Cannot create the database directory '/app/data'
-  (PermissionError: ...). Fix one of these ways:
-    1. Make the directory writable by the app user (chown/chmod).
-    2. Point OPSMESH_DATABASE_PATH at a writable path (e.g. a mounted volume).
-    3. Set OPSMESH_DATABASE_URL to a Postgres instance (recommended for cloud).
-  Current setting: OPSMESH_DATABASE_PATH=./data/opsmesh.db
-  ```
+## 3. Lead sources — a real creation flow
 
-**Pinned by `tests/unit/test_deploy_permission_fix.py`** (4 tests): the
-friendly error fires on an unusable path, a writable path still works, the
-Dockerfile creates `/app/data` after COPY and before `USER opsmesh`, and
-`.dockerignore` still excludes local databases.
+**The reported bug:** the form was one cramped input + a bare
+`<select>`, and after picking a type nothing further appeared — no
+guidance, no confirmation of what to do next.
 
-> **Honest caveat:** a container's filesystem is ephemeral regardless of
-> permissions — on Render, data that must survive redeploys needs either a
-> persistent Disk mounted at `/app/data` or the Postgres the `render.yaml`
-> blueprint already provisions. The README says this explicitly now.
+**The 2.4.2 flow** (inside the Lead sources connector):
 
-## 2. Email approval-links feature — REMOVED
+1. **Name field + segmented type picker** — five options (Form, Webhook,
+   API client, Automation, Chat), each with a plain-language
+   description of what it's for, plus a per-type hint below ("Zapier:
+   add a Webhooks by Zapier action, choose POST, paste the URL…").
+2. **Create** → the unique hook URL appears immediately in a read-only
+   copy bar (step 2 of the flow), and the source list below updates
+   live.
+3. **Sources list** — HubSpot Connected-Apps style rows: name, type
+   label, enabled/paused badge, last-lead time, the URL with Copy,
+   per-source stats (accepted / duplicates / suppressed / rejected), and
+   actions: Send test lead, Pause, Rotate URL, Delete.
 
-At the owner's request, the entire 2.4 "approve from your inbox" feature is
-gone:
+**Browser-verified end to end** (headless Chromium): picked "API
+client", named the source, created it (URL appeared, "1 source" in the
+header), clicked **Send test lead** → stats went to 1 accepted and a
+real lead appeared in the pipeline with correct source attribution; a
+direct `curl` POST to the generated hook URL returned
+`{status: accepted, lead_id, run_id}`.
 
-- Deleted: `opsmesh/adapters/notifier/email.py`, `opsmesh/approval_links.py`,
-  `opsmesh/api/routes/public_approval.py`, `opsmesh/static/approve.html`,
-  its test module, and its screenshot.
-- Unwired: supervisor (notifier param, `_notify_gate`, both call sites),
-  worker (`build_notifier` + both Supervisor builds), app.py (import,
-  configure call, router include), config (`notify_email_to`,
-  `public_base_url`), About page section, README sections.
-- Verified: `grep` across the repo finds **zero** remaining references.
+## 4. Found while verifying: mobile had no navigation
 
-Approvals work exactly as they did before: the dashboard badge, the
-Approvals page, and the audit trail.
-
-**Side effect fixed:** 2.4.0's notifier imported `structlog` at module
-level. On machines whose venv predates that dependency, `pytest` failed at
-**collection** (`ModuleNotFoundError: No module named 'structlog'`) — every
-test "failed" before running. With the import gone, the suite collects and
-passes on an unchanged venv.
-
-## 3. Kept from 2.4 (unchanged in 2.4.1)
-
-- **Durable-by-default storage** — SQLite at `./data/opsmesh.db`;
-  `:memory:` opt-out; storage location logged at startup;
-  `tests/unit/test_durability_defaults.py` (6 tests).
-- **About & docs page** (`/ui/about.html`) — minus the removed section.
-- **UI cleanup** — no email-status pill/banner, `+ New lead` quick action,
-  completed cross-links (run ↔ lead ↔ approval), placeholder audit.
-- **README** — competitor comparison (Clay / Instantly / Outreach / Artisan /
-  11x), storage model, Render/Docker note.
+- The sidebar is `display:none` below 720px — every page had **no way to
+  navigate** on a phone. The shell now renders a compact topbar (brand +
+  icon nav + quick "+ New") at small widths.
+- **Settings was not in the nav at all** — an orphaned page. It's now a
+  proper nav entry (professional status page: provider tiles with
+  connected/missing states, server health, account).
+- Several pages (dashboard, leads, runs, approvals) overflowed
+  horizontally to 900–1100px at a 375px viewport. Root cause: flex
+  children refuse to shrink below their content width unless
+  `min-width: 0` is set down the chain. Fixed; verified **all 10 pages
+  at 375px, 768px, and 1280px — zero horizontal overflow** (33/33).
 
 ## Verification
 
 | What | Result |
 | --- | --- |
-| Full suite (both dependency matrices) | **949 passed, 5 skipped** each (957 − 12 removed approval-link tests + 4 new deploy-fix tests) |
-| Eval suite | 32/32 (100%) |
-| Boot from the extracted zip, zero env vars | `./data/opsmesh.db` created; `/ui/*` serves; store reports `sqlite` |
-| Non-root simulation | unwritable path → friendly RuntimeError (not a bare traceback); Dockerfile ordering asserted by test |
-| Fresh venv (no structlog) | suite collects and passes — the collection crash class is gone |
+| Full suite | **970 passed, 5 skipped** (949 + 21 new UI regression tests) |
+| Browser E2E — lead-source flow | create → URL → test lead → lead in pipeline with attribution: works |
+| Browser E2E — hook URL | `curl` POST → `accepted` + `lead_id` + `run_id` |
+| About page contrast | body 7.15:1, titles 16.5:1 (WCAG AA: 4.5) |
+| Responsive | 10 pages × 3 viewports (375/768/1280) — no horizontal overflow |
+| No email-admin UI | asserted by tests on both integrations.html and settings.html |
+| Syntax | every page's inline JS passes `node --check` |
 
 ## Upgrade
 
 Overwrite your repo with the zip contents (or `git pull`), then:
 
 ```powershell
-python -m pytest tests/ -q     # expect: 949 passed, 5 skipped
+python -m pytest tests/ -q     # expect: 970 passed, 5 skipped
 uvicorn opsmesh.api.app:create_app --factory --host 0.0.0.0 --port 8000
 ```
 
-On Render: push, and the rebuild picks up the Dockerfile fix automatically.
+Hard-refresh the browser once (Ctrl+F5) — asset URLs are versioned
+(`?v=25`) so the new CSS/JS loads cleanly.

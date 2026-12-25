@@ -3,15 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OPSMESH — Settings</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=10">
+  <title>OpsMesh — Settings</title>
+  <link rel="stylesheet" href="/ui/css/app.css?v=25">
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/ui/js/app.js?v=10"></script>
-  <script src="/ui/js/shell.js?v=10"></script>
+  <script src="/ui/js/app.js?v=25"></script>
+  <script src="/ui/js/shell.js?v=25"></script>
   <script>
+    /* =====================================================================
+       OPSMESH 2.4.2 — Settings.
+       Read-only status of providers, server health, and the account.
+       The email test-send card was removed at the owner's request —
+       provider status is shown here; the email/test API remains for
+       programmatic checks (curl examples in the README).
+       ===================================================================== */
     (async function () {
       const ok = await OPSMESH.auth.requireAuth();
       if (!ok) return;
@@ -26,27 +33,11 @@
         "</div>" +
 
         '<div class="card">' +
-          '<h2>Provider configuration</h2>' +
-          '<p style="color: var(--text-dim); font-size: 13px; margin: 0 0 12px;">' +
-            'Providers are configured via environment variables on the server. ' +
-            'This page shows the current status — to change providers, update ' +
-            'the env vars and restart the server.' +
-          '</p>' +
-          '<div id="providers" class="provider-grid"></div>' +
-        "</div>" +
-
-        '<div class="card">' +
-          '<h2>Email delivery</h2>' +
-          '<p style="color: var(--text-dim); font-size: 13px; margin: 0 0 12px;">' +
-            'The truth about email: which provider is really wired, whether real ' +
-            'sends are allowed, and a one-click REAL test send.' +
-          '</p>' +
-          '<div id="email-status"></div>' +
-          '<div class="card-actions">' +
-            '<input id="test-to" type="email" placeholder="test recipient (your email)" style="max-width: 280px;">' +
-            '<button id="test-send-btn" class="btn primary">Send real test email</button>' +
-          '</div>' +
-          '<div id="test-result"></div>' +
+          '<h2>Provider configuration <span class="card-hint">status only — changes are made via environment variables</span></h2>' +
+          '<p class="doc-body" style="margin:0 0 14px;">Providers are configured with your own keys in the server\'s ' +
+            'environment. Update the variables and restart the server to apply changes. The list of variables and ' +
+            'copy-paste recipes is on the <a href="/ui/about.html">About &amp; docs</a> page and in the README.</p>' +
+          '<div id="providers" class="svc-grid"></div>' +
         "</div>" +
 
         '<div class="card">' +
@@ -64,10 +55,20 @@
       ui.showLoading("#providers");
       ui.showLoading("#health");
       ui.showLoading("#account");
-      ui.showLoading("#email-status");
 
-      // --- Email delivery card (independent of the provider grid) ---
-      loadEmailStatus();
+      const ICON_CPU = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>';
+      const ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+      const ICON_MAIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>';
+      const ICON_BRIEFCASE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>';
+      const ICON_DB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
+
+      function svcTile(icon, color, name, sub, ok, okLabel, badLabel) {
+        return '<div class="svc-tile">' +
+          '<span class="intg-icon" style="width:36px;height:36px;flex:0 0 36px;background:' + color + ';">' + icon + "</span>" +
+          '<div><div class="svc-name">' + name + '</div><div class="svc-sub">' + sub + "</div></div>" +
+          '<span class="intg-status ' + (ok ? "on" : "off") + '" style="margin-left:auto;"><span class="dot"></span>' +
+          (ok ? okLabel : badLabel) + "</span></div>";
+      }
 
       try {
         const [health, integrations] = await Promise.all([
@@ -75,7 +76,33 @@
           api.get("/api/v1/integrations"),
         ]);
 
-        document.getElementById("refreshed").textContent = "Just now";
+        document.getElementById("refreshed").textContent = "Checked just now";
+
+        // --- Provider tiles ---
+        const tiles = [];
+        if (integrations.llm) tiles.push(svcTile(ICON_CPU, "linear-gradient(135deg,#4f7cff,#3b62d6)",
+          "LLM — " + ui.escape(integrations.llm.provider),
+          ui.escape(integrations.llm.model || "default model"),
+          integrations.llm.api_key_configured, "connected", "key missing"));
+        if (integrations.research) tiles.push(svcTile(ICON_SEARCH, "linear-gradient(135deg,#0ea5a4,#0d9488)",
+          "Research — " + ui.escape(integrations.research.provider),
+          "live web search for company evidence",
+          integrations.research.api_key_configured, "connected", "key missing"));
+        if (integrations.email) tiles.push(svcTile(ICON_MAIL, "linear-gradient(135deg,#f97316,#ea580c)",
+          "Email — " + ui.escape(integrations.email.provider),
+          "outreach delivery",
+          integrations.email.api_key_configured && !integrations.email.kill_switch,
+          "ready", integrations.email.kill_switch ? "kill switch on" : "key missing"));
+        if (integrations.crm) tiles.push(svcTile(ICON_BRIEFCASE, "linear-gradient(135deg,#e11d74,#be185d)",
+          "CRM — " + ui.escape(integrations.crm.provider),
+          "lead sync after every send",
+          integrations.crm.api_key_configured, "connected", "key missing"));
+        if (integrations.database) tiles.push(svcTile(ICON_DB, "linear-gradient(135deg,#8b5cf6,#7c3aed)",
+          "Database — " + ui.escape(integrations.database.type),
+          ui.escape(integrations.database.path || ""),
+          integrations.database.path !== ":memory:", "durable", "in-memory"));
+        document.getElementById("providers").innerHTML = tiles.join("") ||
+          '<div class="empty">No provider status available.</div>';
 
         // --- Health card ---
         document.getElementById("health").innerHTML =
@@ -89,21 +116,11 @@
             row("Database", "<code>" + ui.escape(health.database_path || "—") + "</code>") +
             row("Auth mode", health.auth && health.auth.mode === "google_oauth"
               ? '<span class="badge success">Google OAuth</span>'
-              : '<span class="badge neutral">dev</span>') +
+              : '<span class="badge neutral">' + ui.escape((health.auth && health.auth.mode) || "dev") + "</span>") +
             row("Email kill switch", health.email_kill_switch
-              ? '<span class="badge danger">ON (sends blocked)</span>'
-              : '<span class="badge success">OFF (sends allowed)</span>') +
+              ? '<span class="badge danger">ON — sends blocked</span>'
+              : '<span class="badge success">OFF</span>') +
           "</table></div>";
-
-        // --- Provider cards ---
-        const providers = [];
-        if (integrations.llm) providers.push(buildProvider("LLM (Groq)", integrations.llm));
-        if (integrations.research) providers.push(buildProvider("Research (Exa)", integrations.research));
-        if (integrations.email) providers.push(buildProvider("Email (Resend)", integrations.email));
-        if (integrations.crm) providers.push(buildProvider("CRM (HubSpot)", integrations.crm));
-        if (integrations.database) providers.push(buildDatabase(integrations.database));
-
-        document.getElementById("providers").innerHTML = providers.join("");
 
         // --- Account card ---
         const user = OPSMESH.auth.user || {};
@@ -111,17 +128,15 @@
           '<div class="table-wrap"><table>' +
             row("Email", ui.escape(user.email || "dev@opsmesh.dev")) +
             row("Workspace", "<code>" + ui.escape(user.workspace_id || "default") + "</code>") +
-            row("Auth mode", ui.escape(user.mode || "dev")) +
+            row("Access mode", ui.escape(user.mode || "dev")) +
           "</table></div>" +
           '<div class="card-actions">' +
-            '<button id="sign-out-btn" class="btn danger">Sign out</button>' +
+            '<button id="sign-out-btn" class="btn ghost">Sign out</button>' +
           "</div>";
 
         const signOutBtn = document.getElementById("sign-out-btn");
         if (signOutBtn) {
-          signOutBtn.addEventListener("click", function () {
-            OPSMESH.auth.logout();
-          });
+          signOutBtn.addEventListener("click", function () { OPSMESH.auth.logout(); });
         }
       } catch (e) {
         ui.showError("#providers", e.message);
@@ -129,131 +144,8 @@
         ui.showError("#account", e.message);
       }
 
-      function buildProvider(name, p) {
-        const statusCls = p.status === "configured" ? "success" :
-                          p.status === "missing_key" ? "warning" : "neutral";
-        return '' +
-          '<div class="provider-card">' +
-            '<div class="name">' + ui.escape(name) +
-              ' <span class="badge ' + statusCls + '" style="margin-left: 8px;">' + ui.escape(p.status) + "</span>" +
-            "</div>" +
-            '<div class="row"><span class="k">Provider</span><span class="v">' + ui.escape(p.provider) + "</span></div>" +
-            '<div class="row"><span class="k">API key</span><span class="v">' +
-              (p.api_key_configured
-                ? '<span style="color: var(--success);">configured</span>'
-                : '<span style="color: var(--danger);">missing</span>') +
-            "</span></div>" +
-            (p.model ? '<div class="row"><span class="k">Model</span><span class="v">' + ui.escape(p.model) + "</span></div>" : "") +
-            (p.kill_switch !== undefined
-              ? '<div class="row"><span class="k">Kill switch</span><span class="v">' +
-                  (p.kill_switch
-                    ? '<span style="color: var(--danger);">ON</span>'
-                    : '<span style="color: var(--success);">OFF</span>') +
-                "</span></div>"
-              : "") +
-          "</div>";
-      }
-
-      function buildDatabase(d) {
-        return '' +
-          '<div class="provider-card">' +
-            '<div class="name">Database</div>' +
-            '<div class="row"><span class="k">Type</span><span class="v">' + ui.escape(d.type) + "</span></div>" +
-            '<div class="row"><span class="k">Path</span><span class="v">' + ui.escape(d.path) + "</span></div>" +
-            '<div class="row"><span class="k">Production</span><span class="v">' +
-              (d.production_mode ? "true" : "false") + "</span></div>" +
-          "</div>";
-      }
-
       function row(k, v) {
         return "<tr><td>" + ui.escape(k) + "</td><td>" + v + "</td></tr>";
-      }
-
-      // ---------------------------------------------------------------
-      // Email delivery card (OpsMesh 2.3) — the truth about email + a
-      // one-click REAL test send through the configured provider.
-      // ---------------------------------------------------------------
-      async function loadEmailStatus() {
-        try {
-          const s = await api.get("/api/v1/email/status");
-          const kindCls = s.real_delivery ? "success" : "warning";
-          const html =
-            '<div class="table-wrap"><table>' +
-              row("Provider requested", "<code>" + ui.escape(s.provider_requested || "--") + "</code>") +
-              row("Provider effective", '<span class="badge ' + kindCls + '">' + ui.escape(s.provider_effective || "--") + "</span>" +
-                (s.real_delivery ? " <span class='badge success'>real delivery</span>"
-                                 : " <span class='badge warning'>SIMULATED</span>")) +
-              row("Kill switch", s.kill_switch
-                ? '<span class="badge danger">ON — all real sends blocked</span>'
-                : '<span class="badge success">OFF</span>') +
-              row("Demo mode", s.demo_mode
-                ? '<span class="badge neutral">single_user_demo</span>'
-                : '<span class="badge success">off</span>') +
-              row("Test recipient", s.test_recipient
-                ? "<code>" + ui.escape(s.test_recipient) + "</code>"
-                : '<span style="color: var(--warning);">not set — set OPSMESH_EMAIL_TEST_RECIPIENT to allow test sends</span>') +
-              row("Sender identity", "<code>" + ui.escape(s.sender_identity || "--") + "</code>") +
-              row("Webhook (delivery events)", s.webhook_configured
-                ? '<span class="badge success">configured</span>'
-                : '<span class="badge neutral">not configured</span>') +
-              row("Recent sends", (s.sends && typeof s.sends.sent === "number")
-                ? Object.keys(s.sends).filter(function (k) { return s.sends[k] > 0; })
-                    .map(function (k) { return "<span class='badge neutral'>" + ui.escape(k) + ": " + s.sends[k] + "</span>"; })
-                    .join(" ") || "none"
-                : "none") +
-            "</table></div>" +
-            (s.guidance && s.guidance.length
-              ? '<h3 style="margin-top:14px;">How to make email real</h3><ul class="plain-list">' +
-                s.guidance.map(function (g) { return "<li>" + ui.escape(g) + "</li>"; }).join("") + "</ul>"
-              : "");
-
-          document.getElementById("email-status").innerHTML = html;
-
-          const input = document.getElementById("test-to");
-          if (input && s.test_recipient && !input.value) {
-            input.value = s.test_recipient;
-          }
-          const btn = document.getElementById("test-send-btn");
-          if (btn) {
-            btn.addEventListener("click", async function () {
-              const to = (document.getElementById("test-to").value || "").trim();
-              const out = document.getElementById("test-result");
-              if (!to) {
-                out.innerHTML = '<div class="empty"><div class="title">Enter a recipient first</div></div>';
-                return;
-              }
-              btn.disabled = true;
-              btn.textContent = "Sending...";
-              out.innerHTML = '<div class="dim">Sending a real test email to ' + ui.escape(to) + "...</div>";
-              try {
-                const r = await api.post("/api/v1/email/test", { to: to });
-                if (r.status === "sent") {
-                  out.innerHTML = '<div class="empty" style="border-color: var(--success);">' +
-                    '<div class="title" style="color: var(--success);">SENT — check the inbox (and spam folder) for ' + ui.escape(to) + "</div>" +
-                    '<div class="hint">Provider ' + ui.escape(r.provider || "?") + " accepted the email (message id <code>" +
-                    ui.escape(String(r.message_id || "")) + "</code>). If it does not arrive within a minute, check spam, then verify your sender domain at resend.com.</div></div>";
-                } else {
-                  out.innerHTML = '<div class="empty"><div class="title">' + ui.escape(r.status || "done") + "</div>" +
-                    '<div class="hint">' + ui.escape(r.reason || r.error || "") + "</div></div>";
-                }
-              } catch (e) {
-                const d = e.data || {};
-                const why = d.reason || d.error || e.message || String(e);
-                const tips = (d.guidance && d.guidance.length)
-                  ? '<ul class="plain-list">' + d.guidance.map(function (g) { return "<li>" + ui.escape(g) + "</li>"; }).join("") + "</ul>"
-                  : "";
-                out.innerHTML = '<div class="empty" style="border-color: var(--danger);">' +
-                  '<div class="title" style="color: var(--danger);">Test send failed (' + ui.escape(String(e.status || "error")) + ")</div>" +
-                  '<div class="hint">' + ui.escape(why) + "</div>" + tips + "</div>";
-              } finally {
-                btn.disabled = false;
-                btn.textContent = "Send real test email";
-              }
-            });
-          }
-        } catch (e) {
-          ui.showError("#email-status", e.message);
-        }
       }
     })();
   </script>

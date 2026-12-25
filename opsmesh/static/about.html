@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OpsMesh — About &amp; How it works</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=24">
+  <title>OpsMesh — About &amp; docs</title>
+  <link rel="stylesheet" href="/ui/css/app.css?v=25">
 </head>
 <body>
   <div id="root">
@@ -13,134 +13,135 @@
     </div>
   </div>
 
-  <script src="/ui/js/app.js?v=24"></script>
-  <script src="/ui/js/shell.js?v=24"></script>
+  <script src="/ui/js/app.js?v=25"></script>
+  <script src="/ui/js/shell.js?v=25"></script>
   <script>
+    /* =====================================================================
+       OPSMESH 2.4.2 — About & docs.
+       Plain, readable, professional documentation layout. No inline
+       color fallbacks: everything uses the app's design tokens so the
+       page reads cleanly in light and dark mode.
+       ===================================================================== */
     (async function () {
       try {
         const ok = await OPSMESH.auth.requireAuth();
         if (!ok) return;
 
         const ui = OPSMESH.ui;
+        const ICON_EYE    = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+        const ICON_LOCK   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+        const ICON_LIST   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>';
+        const ICON_KEY    = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>';
+
         document.getElementById("root").innerHTML = OPSMESH.renderShell("about", "" +
           '<div class="page-header"><h1>About OpsMesh</h1>' +
-          '<div class="meta">Evidence-aware, human-supervised B2B lead operations</div></div>' +
+            '<div class="meta">What it is, how it works, and where your data lives</div></div>' +
 
           /* ---------- What it is ---------- */
           '<div class="card">' +
-            '<h2>What OpsMesh is</h2>' +
-            '<p style="line-height:1.7; color:var(--text-secondary, #c3cad6);">' +
-              'OpsMesh is a <strong>self-hosted lead operations agent</strong>. When a lead arrives — from your ' +
-              'website form, a webhook, a Tally form, the chat widget, or manual entry — it researches the company ' +
-              'with live web search, qualifies the opportunity, drafts a personalized outreach email, and then ' +
-              '<strong>pauses and asks you to approve the draft before anything is sent</strong>. Once you approve, ' +
-              'it sends the email through your Resend or SMTP account, logs the delivery events, and syncs the lead ' +
-              'to HubSpot.' +
-            '</p>' +
-            '<p style="line-height:1.7; color:var(--text-secondary, #c3cad6); margin-top:10px;">' +
-              'Every step is checkpointed in a 16-state machine, every email is gated by a single-use, ' +
-              'payload-bound approval, and every claim the agent makes is checked against research evidence. ' +
-              'You get the speed of automation with the control of a human in the loop — the two things ' +
-              'autonomous outreach tools force you to choose between.' +
-            '</p>' +
-            '<div class="grid-2" style="margin-top:18px;">' +
-              '<div style="background:var(--bg-2,#0e1119); border:1px solid var(--line,#232a38); border-radius:10px; padding:16px;">' +
-                '<div style="font-weight:700; margin-bottom:6px;">Human-in-the-loop by design</div>' +
-                '<div style="color:var(--text-dim,#98a2b3); font-size:13.5px; line-height:1.6;">Two gates: one when research is thin, one before every email. No send ever happens without an explicit, recorded approval.</div>' +
-              '</div>' +
-              '<div style="background:var(--bg-2,#0e1119); border:1px solid var(--line,#232a38); border-radius:10px; padding:16px;">' +
-                '<div style="font-weight:700; margin-bottom:6px;">Self-hosted, your data</div>' +
-                '<div style="color:var(--text-dim,#98a2b3); font-size:13.5px; line-height:1.6;">Lead PII and provider keys stay on your infrastructure. SQLite out of the box, Postgres for scale — both durable across restarts.</div>' +
-              '</div>' +
-              '<div style="background:var(--bg-2,#0e1119); border:1px solid var(--line,#232a38); border-radius:10px; padding:16px;">' +
-                '<div style="font-weight:700; margin-bottom:6px;">Auditable end to end</div>' +
-                '<div style="color:var(--text-dim,#98a2b3); font-size:13.5px; line-height:1.6;">Who approved what, when, and how (dashboard or email link) — with the exact payload that was approved. Runs, attempts, and errors are all inspectable.</div>' +
-              '</div>' +
-              '<div style="background:var(--bg-2,#0e1119); border:1px solid var(--line,#232a38); border-radius:10px; padding:16px;">' +
-                '<div style="font-weight:700; margin-bottom:6px;">Bring your own providers</div>' +
-                '<div style="color:var(--text-dim,#98a2b3); font-size:13.5px; line-height:1.6;">Groq for the LLM, Exa for research, Resend or any SMTP for email, HubSpot for CRM. No per-seat SaaS pricing — the software is $0.</div>' +
-              '</div>' +
+            '<div class="doc-section-title">What OpsMesh is</div>' +
+            '<div class="doc-section-sub">A self-hosted lead operations agent with a human approving every send</div>' +
+            '<p class="doc-lead">OpsMesh researches every inbound lead with live web search, qualifies the ' +
+              'opportunity, drafts a personalized outreach email, and <strong>pauses for your approval before ' +
+              'anything is sent</strong>. Once approved, it delivers through your email provider and syncs the ' +
+              'lead to your CRM.</p>' +
+            '<p class="doc-body" style="margin-top:12px;">Leads arrive from your website form, a webhook, a ' +
+              'Tally form, the chat widget, or manual entry. Every run moves through a checkpointed state ' +
+              'machine, every send is gated by a single-use approval bound to the exact email content, and every ' +
+              'claim the agent makes is checked against research evidence. You get the speed of automation with ' +
+              'the control of a person in the loop.</p>' +
+            '<div class="grid-2" style="margin-top:16px;">' +
+              '<div class="feature-tile"><div class="ft-icon">' + ICON_EYE + '</div>' +
+                '<h3>Human in the loop by design</h3>' +
+                '<p>Two gates: one when research evidence is thin, one before every email. No send happens without an explicit, recorded approval.</p></div>' +
+              '<div class="feature-tile"><div class="ft-icon">' + ICON_LOCK + '</div>' +
+                '<h3>Self-hosted, your data</h3>' +
+                '<p>Lead details and provider keys stay on your infrastructure. SQLite out of the box, Postgres for scale — both durable across restarts.</p></div>' +
+              '<div class="feature-tile"><div class="ft-icon">' + ICON_LIST + '</div>' +
+                '<h3>Auditable end to end</h3>' +
+                '<p>Who approved what, when, and the exact content that was approved. Runs, delivery attempts, and errors are all inspectable.</p></div>' +
+              '<div class="feature-tile"><div class="ft-icon">' + ICON_KEY + '</div>' +
+                '<h3>Bring your own providers</h3>' +
+                '<p>Groq for the LLM, Exa for research, Resend or any SMTP for email, HubSpot for CRM. No per-seat SaaS pricing — the software is free.</p></div>' +
             '</div>' +
           '</div>' +
 
           /* ---------- Pipeline ---------- */
           '<div class="card">' +
-            '<h2>How a lead flows through the pipeline</h2>' +
-            '<pre style="background:var(--bg-2,#0e1119); border:1px solid var(--line,#232a38); border-radius:10px; padding:18px; overflow-x:auto; font-size:13px; line-height:1.8;">' +
-'Lead arrives (form · webhook · lead source · chat · manual)\n' +
-'   │\n' +
-'   ▼\n' +
-'RESEARCH ──▶ QUALIFY ──▶ DRAFT ──▶ CRITIC ──▶ ⏸ AWAITING APPROVAL  (Gate 2)\n' +
-'(Exa)        (Groq)     (Groq)    (Groq)          │  you review the draft\n' +
-'   │                                        ├─ Approve ──▶ SEND ──▶ CRM sync ──▶ ✅ SENT\n' +
-'   └─ evidence thin? ⏸ Gate 1               ├─ Request changes ──▶ redraft (max 2)\n' +
-'      (you decide: proceed / more info / stop)└─ Reject ──▶ ⏹ stopped, nothing sent' +
-            '</pre>' +
-            '<p style="color:var(--text-dim,#98a2b3); line-height:1.7; margin-top:12px; font-size:14px;">' +
-              'Each run is a job on a durable queue, processed by a background worker with lease-based recovery. ' +
-              'If research finds thin evidence the run pauses at <strong>Gate 1</strong> instead of guessing. If the critic ' +
-              'rejects the draft twice, the run fails closed — it never sends a weak email just to finish.' +
-            '</p>' +
+            '<div class="doc-section-title">How a lead moves through the pipeline</div>' +
+            '<div class="doc-section-sub">Each stage is checkpointed; the run can be resumed, inspected, or stopped at any point</div>' +
+            '<div class="pipe-flow">' +
+              '<span class="pipe-chip">Lead arrives</span><span class="pipe-arrow">&rarr;</span>' +
+              '<span class="pipe-chip">Research</span><span class="pipe-arrow">&rarr;</span>' +
+              '<span class="pipe-chip">Qualify</span><span class="pipe-arrow">&rarr;</span>' +
+              '<span class="pipe-chip">Draft</span><span class="pipe-arrow">&rarr;</span>' +
+              '<span class="pipe-chip">Critic</span><span class="pipe-arrow">&rarr;</span>' +
+              '<span class="pipe-chip gate">Gate 2 — your approval</span><span class="pipe-arrow">&rarr;</span>' +
+              '<span class="pipe-chip">Send</span><span class="pipe-arrow">&rarr;</span>' +
+              '<span class="pipe-chip">CRM sync</span><span class="pipe-arrow">&rarr;</span>' +
+              '<span class="pipe-chip done">Done</span>' +
+            '</div>' +
+            '<div class="pipe-note">At <strong>Gate 2</strong> you can approve, request changes (up to two redrafts), or reject. ' +
+              'If research evidence is thin the run pauses earlier at <strong>Gate 1</strong> instead of guessing, and you decide: ' +
+              'proceed, provide more context, or stop. If the critic rejects a draft twice, the run fails closed — it never sends a weak email just to finish.</div>' +
           '</div>' +
 
-          /* ---------- Real workflows ---------- */
+          /* ---------- Approvals ---------- */
           '<div class="card">' +
-            '<h2>How the email actually gets sent</h2>' +
-            '<ol style="margin:12px 0 0 18px; line-height:1.9; color:var(--text-secondary,#c3cad6); font-size:14px;">' +
-              '<li><strong>Approval is bound to the exact payload.</strong> When you approve at Gate 2, the approval is hashed against the recipient, subject, and body. If anything changes after approval, the send is blocked — no bait-and-switch.</li>' +
-              '<li><strong>The send goes through a policy gateway.</strong> Seven checks run at the send site: approval exists and is unconsumed, payload hash matches, workspace matches, rate limits hold, the send is idempotent (a retry never double-sends), and the action is audit-logged.</li>' +
-              '<li><strong>Your provider delivers it.</strong> Resend (API) or SMTP (Gmail/Brevo/company relay) — configured with your keys, from your verified sender.</li>' +
-              '<li><strong>Delivery events close the loop.</strong> A Resend webhook updates each email: delivered, opened, bounced. Ambiguous timeouts are reconciled against the provider — a run is never marked failed on a guess.</li>' +
-              '<li><strong>CRM sync is transactional.</strong> HubSpot updates go through an outbox pattern: if the CRM is down, the update is retried with backoff, never lost.</li>' +
-            '</ol>' +
-            '<p style="color:var(--text-dim,#98a2b3); line-height:1.7; margin-top:12px; font-size:14px;">' +
-              'Email deliverability rules apply: with Resend\u2019s test sender (<code>onboarding@resend.dev</code>) you can only send to your own ' +
-              'Resend account address. To reach real leads, verify a domain at resend.com/domains and set your sender identity. ' +
-              'The Integrations page shows the live provider status and a one-click test send at all times.' +
-            '</p>' +
+            '<div class="doc-section-title">What an approval actually guarantees</div>' +
+            '<div class="doc-section-sub">Approvals are bound to content, single-use, and audit-logged</div>' +
+            '<div class="doc-num-list">' +
+              '<div class="doc-num-item"><div><b>The approval is bound to the exact payload.</b> When you approve, the ' +
+                'recipient, subject, and body are hashed. If anything changes after approval, the send is blocked.</div></div>' +
+              '<div class="doc-num-item"><div><b>The send passes a policy gateway.</b> Seven checks run at the send site: ' +
+                'approval exists and is unconsumed, the payload hash matches, the workspace matches, rate limits hold, the ' +
+                'send is idempotent (a retry never double-sends), and the action is audit-logged.</div></div>' +
+              '<div class="doc-num-item"><div><b>Delivery events close the loop.</b> Delivered, opened, and bounced events ' +
+                'update each email. Ambiguous timeouts are reconciled against the provider — a run is never marked failed on a guess.</div></div>' +
+              '<div class="doc-num-item"><div><b>CRM sync is transactional.</b> HubSpot updates go through an outbox pattern: ' +
+                'if the CRM is down, the update is retried with backoff and never lost.</div></div>' +
+            '</div>' +
           '</div>' +
 
-          /* ---------- Integrating ---------- */
+          /* ---------- Integrations ---------- */
           '<div class="card">' +
-            '<h2>Connecting your website &amp; lead sources</h2>' +
-            '<p style="line-height:1.7; color:var(--text-dim,#98a2b3); font-size:14px; margin-bottom:14px;">' +
-              'Five ways to feed leads in — all covered with copy-paste snippets on the Integrations page:' +
-            '</p>' +
+            '<div class="doc-section-title">Connecting your website &amp; lead sources</div>' +
+            '<div class="doc-section-sub">Five capture methods, all with copy-paste setup on the Integrations page</div>' +
             '<div class="table-wrap"><table>' +
               '<thead><tr><th>Method</th><th>Best for</th><th>Setup</th></tr></thead>' +
               '<tbody>' +
-                '<tr><td><strong>Lead sources</strong> (token URL)</td><td>Any form tool — Zapier, Make, Typeform webhooks, custom forms</td><td>Create a source, POST to its unique URL. No signing, no backend.</td></tr>' +
-                '<tr><td><strong>Embed widget</strong></td><td>Static sites with no backend</td><td>One &lt;script&gt; tag + a publishable token. Styled form with honeypot + validation.</td></tr>' +
+                '<tr><td><strong>Lead sources</strong></td><td>Any form tool — Zapier, Make, Typeform webhooks, custom forms</td><td>Create a source, POST to its unique URL. No signing, no backend.</td></tr>' +
+                '<tr><td><strong>Embed widget</strong></td><td>Static sites with no backend</td><td>One &lt;script&gt; tag + a publishable token. Styled form with honeypot and validation.</td></tr>' +
                 '<tr><td><strong>Webhook (HMAC)</strong></td><td>Sites with a backend</td><td>Sign the payload with your shared secret; duplicates deduped by submission id.</td></tr>' +
                 '<tr><td><strong>Tally form</strong></td><td>Tally users</td><td>Paste the webhook URL into Tally — done.</td></tr>' +
-                '<tr><td><strong>AI chat widget</strong></td><td>Websites that want a chat assistant</td><td>Answers from your knowledge text; hands off conversations as leads with the transcript attached.</td></tr>' +
+                '<tr><td><strong>AI chat widget</strong></td><td>Sites that want a chat assistant</td><td>Answers from your knowledge text; hands off conversations as leads with the transcript.</td></tr>' +
               '</tbody></table></div>' +
-            '<p style="color:var(--text-dim,#98a2b3); line-height:1.7; margin-top:12px; font-size:14px;">' +
-              'Every inbound submission runs the same pipeline and is attributed to its source — the Leads page shows ' +
-              'where each lead came from, and per-source stats (accepted / duplicates / rejected) live on the Integrations page.' +
-            '</p>' +
+            '<p class="doc-body" style="margin-top:12px;">Every inbound submission runs the same pipeline and is ' +
+              'attributed to its source — the Leads page shows where each lead came from, and per-source delivery ' +
+              'stats (accepted, duplicates, rejected) live on the Integrations page.</p>' +
           '</div>' +
 
-          /* ---------- Data & ops ---------- */
+          /* ---------- Data ---------- */
           '<div class="card">' +
-            '<h2>Where your data lives</h2>' +
-            '<p style="line-height:1.7; color:var(--text-dim,#98a2b3); font-size:14px;">' +
-              'Everything — leads, runs, approvals, sent emails, lead sources, relationship memory — is stored in a ' +
-              'durable database that survives restarts and redeploys: a SQLite file by default (<code>./data/opsmesh.db</code>), ' +
-              'or Postgres for production and multi-instance deployments. The startup log and the health endpoint both ' +
-              'state the active storage. Back up the file (or the database) and you can rebuild anywhere.' +
-            '</p>' +
+            '<div class="doc-section-title">Where your data lives</div>' +
+            '<div class="doc-section-sub">Durable by default — and what that means on cloud deploys</div>' +
+            '<p class="doc-body">Everything — leads, runs, approvals, sent emails, lead sources, relationship memory — ' +
+              'is stored in a durable database that survives restarts: a SQLite file by default ' +
+              '(<code>./data/opsmesh.db</code>), or Postgres for production and multi-instance deployments. The startup ' +
+              'log and the health endpoint both state the active storage. Back up the file (or the database) and you ' +
+              'can rebuild anywhere.</p>' +
+            '<p class="doc-body">On container platforms, attach a persistent disk at <code>/app/data</code> or point ' +
+              '<code>OPSMESH_DATABASE_URL</code> at a managed Postgres — a container\'s own filesystem is wiped on every redeploy.</p>' +
           '</div>' +
 
           /* ---------- Open source ---------- */
           '<div class="card">' +
-            '<h2>Open source &amp; verifiable</h2>' +
-            '<p style="line-height:1.7; color:var(--text-dim,#98a2b3); font-size:14px;">' +
-              'OpsMesh is MIT-licensed and ships with a 950+ test suite, a 32-scenario evaluation harness for ' +
-              'draft quality, and failure-injection tests for the recovery paths. No black boxes: the state machine, ' +
-              'the gateway checks, and the guardrails (PII redaction, injection filtering, length caps) are all code ' +
-              'you can read and audit.' +
-            '</p>' +
+            '<div class="doc-section-title">Open source &amp; verifiable</div>' +
+            '<div class="doc-section-sub">No black boxes</div>' +
+            '<p class="doc-body">OpsMesh is MIT-licensed and ships with a 950+ test suite, a 32-scenario evaluation ' +
+              'harness for draft quality, and failure-injection tests for the recovery paths. The state machine, the ' +
+              'gateway checks, and the guardrails (PII redaction, injection filtering, length caps) are code you can ' +
+              'read and audit.</p>' +
           '</div>'
         );
         OPSMESH.attachShellHandlers();
