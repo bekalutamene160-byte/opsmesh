@@ -1,128 +1,117 @@
-# OpsMesh 2.4 — Durability, Email-Link Approvals, About & UI Polish
+# OpsMesh 2.4.1 — Deploy Fix + Feature Removal
 
-**Theme: production trust.** 2.4 closes the three gaps a real operator hits
-in week one: the platform forgetting everything after a restart, approvals
-that force you into the dashboard, and first-run orientation.
+Two things happened after 2.4.0 shipped, both from real feedback:
 
-Verified end to end (see the verification section) — browser-driven, not
-just unit-tested.
+1. **The Render deploy crashed** (`PermissionError: './data'`) — fixed, with
+   a regression test and a plain-English error for the whole failure class.
+2. **The 2.4 email approval-links feature was removed** at the owner's
+   request. Approvals live in the dashboard, as before.
 
----
-
-## 1. Durable by default (the "forgets after redeployment" fix)
-
-**Before:** `OPSMESH_DATABASE_PATH` defaulted to empty → in-memory backend
-→ every store (leads, runs, approvals, sent emails, lead sources,
-relationship memory, chat) lived in RAM. Restart = total amnesia.
-
-**Now:**
-
-- The default backend is a **SQLite file at `./data/opsmesh.db`** (directory
-  auto-created). Restarts and redeploys keep everything.
-- `:memory:` is the explicit ephemeral opt-out (tests/CI use it via
-  `conftest.py`).
-- Startup logs state WHERE data lives (`storage.sqlite_durable` /
-  `storage.postgres_durable` / a loud `storage.memory_ephemeral` warning).
-- `.env.example` and the About page document the storage model; `.gitignore`
-  and `.dockerignore` exclude `data/`.
-- Pinned by `tests/unit/test_durability_defaults.py` (6 tests): default is
-  a file, `:memory:` opt-out works, Postgres precedence works, leads +
-  lead sources survive a full app restart, and a zero-env boot creates the
-  file on disk.
-
-> **Cloud note:** on ephemeral containers (Render/Heroku free tiers) local
-> disk is wiped on redeploy — set `OPSMESH_DATABASE_URL` to a managed
-> Postgres. The startup log makes the active storage obvious.
-
-## 2. Approval emails with signed no-sign-in decision links
-
-New: when a run pauses at Gate 1/Gate 2 and a real email provider is
-configured, OpsMesh emails the owner a decision link.
-
-- **`opsmesh/adapters/notifier/email.py`** — `EmailNotifier` reuses the
-  existing Resend/SMTP provider stack (no new credentials). Fail-soft by
-  contract: a notification problem can never break a run.
-- **`opsmesh/approval_links.py`** — HMAC-SHA256 signed tokens, 24h TTL,
-  constant-time verification, bound to one approval id.
-- **`opsmesh/api/routes/public_approval.py`** — token-gated `GET
-  /api/v1/public/approval/{id}` (limited view) and rate-limited `POST
-  .../decision`. The token is re-verified on the decision itself; the
-  approval record enforces single-use/expiry/payload-binding exactly like a
-  dashboard decision. Audited as `decided_by="email_link:<prefix>"`.
-- **`opsmesh/static/approve.html`** — a self-contained mobile-first
-  decision page: draft preview, Approve / Request changes / Reject, friendly
-  error states (invalid link, already decided, network).
-- Supervisor wiring: `_notify_gate` fires on both gates; `build_notifier()`
-  picks EmailNotifier (real provider + recipient) or MockNotifier.
-
-**Config:** `OPSMESH_NOTIFY_EMAIL_TO` (your inbox) +
-`OPSMESH_PUBLIC_BASE_URL` (deployment URL) — that's it.
-
-**Security posture:** the link is a one-purpose, one-use, expiring
-capability URL (password-reset pattern). It grants exactly one decision —
-no session, no lead reading, no API access.
-
-## 3. About & docs page (`/ui/about.html`)
-
-One page a new operator can read top-to-bottom: what OpsMesh is, the
-pipeline diagram, exactly how email gets sent (approval → gateway →
-provider → delivery webhooks → CRM outbox), how to approve without signing
-in, the five integration methods with a comparison table, where data lives,
-and the open-source guarantee. In the nav as "About & docs".
-
-## 4. UI/UX cleanup
-
-- **Removed the `EMAIL DEMO/LIVE` pill** and the dashboard email banner —
-  email status lives where you act on it: **Integrations → Email delivery**
-  (status + one-click test send, unchanged).
-- **Sidebar quick action:** `+ New lead` button; `/ui/leads.html?new=1`
-  opens the create form focused.
-- **Cross-links completed:** run detail now links to the lead detail
-  (was the leads list); approvals ↔ runs ↔ leads all interlink.
-- Placeholder audit: no TODO/FIXME/lorem/"coming soon" anywhere; remaining
-  `placeholder=` attributes are legitimate input hints (e.g.
-  `founder@acme.com`).
-
-## 5. Competitor landscape (researched Dec 2026, full data in the README)
-
-Clay, Instantly, Outreach/Salesloft, Artisan, 11x, Reply.io — all
-cloud-only, none ship a mandatory human-approval gate, pricing runs
-$47/mo → $36k/yr with opaque credits. OpsMesh's open-source differentiators:
-approval-gated autonomy, self-hosted data sovereignty, $0 BYO-key pricing,
-a cryptographically auditable trail, and a public eval suite.
+Everything else from 2.4 — durable-by-default storage, the About & docs
+page, the UI cleanup, the competitor-verified README — stays.
 
 ---
+
+## 1. The Render crash, root-caused
+
+```
+File "/app/opsmesh/adapters/db/connection.py", line 84, in init_db
+    os.makedirs(db_dir, exist_ok=True)
+PermissionError: [Errno 13] Permission denied: './data'
+ERROR:    Application startup failed. Exiting.   → crash loop
+```
+
+The Dockerfile creates a non-root `opsmesh` user (good practice) and sets
+`WORKDIR /app` — but `/app` is owned by **root**. The 2.4 durability default
+writes SQLite to `./data/opsmesh.db`, so the very first thing the app does
+at startup is create `./data`… as a user that may not write to `/app`.
+Boot fails before the server ever binds a port.
+
+**The fix (two layers):**
+
+- **Dockerfile** — pre-create the directory at build time, when the build
+  still runs as root, and hand it to the app user:
+
+  ```dockerfile
+  COPY --chown=opsmesh:opsmesh . .
+  RUN mkdir -p /app/data && chown opsmesh:opsmesh /app/data && chmod 755 /app/data
+  USER opsmesh
+  ```
+
+- **`init_db()`** — if the database directory can't be created for ANY
+  reason (non-root user, read-only volume, a file squatting on the path),
+  startup now fails with a message a human can act on:
+
+  ```
+  RuntimeError: Cannot create the database directory '/app/data'
+  (PermissionError: ...). Fix one of these ways:
+    1. Make the directory writable by the app user (chown/chmod).
+    2. Point OPSMESH_DATABASE_PATH at a writable path (e.g. a mounted volume).
+    3. Set OPSMESH_DATABASE_URL to a Postgres instance (recommended for cloud).
+  Current setting: OPSMESH_DATABASE_PATH=./data/opsmesh.db
+  ```
+
+**Pinned by `tests/unit/test_deploy_permission_fix.py`** (4 tests): the
+friendly error fires on an unusable path, a writable path still works, the
+Dockerfile creates `/app/data` after COPY and before `USER opsmesh`, and
+`.dockerignore` still excludes local databases.
+
+> **Honest caveat:** a container's filesystem is ephemeral regardless of
+> permissions — on Render, data that must survive redeploys needs either a
+> persistent Disk mounted at `/app/data` or the Postgres the `render.yaml`
+> blueprint already provisions. The README says this explicitly now.
+
+## 2. Email approval-links feature — REMOVED
+
+At the owner's request, the entire 2.4 "approve from your inbox" feature is
+gone:
+
+- Deleted: `opsmesh/adapters/notifier/email.py`, `opsmesh/approval_links.py`,
+  `opsmesh/api/routes/public_approval.py`, `opsmesh/static/approve.html`,
+  its test module, and its screenshot.
+- Unwired: supervisor (notifier param, `_notify_gate`, both call sites),
+  worker (`build_notifier` + both Supervisor builds), app.py (import,
+  configure call, router include), config (`notify_email_to`,
+  `public_base_url`), About page section, README sections.
+- Verified: `grep` across the repo finds **zero** remaining references.
+
+Approvals work exactly as they did before: the dashboard badge, the
+Approvals page, and the audit trail.
+
+**Side effect fixed:** 2.4.0's notifier imported `structlog` at module
+level. On machines whose venv predates that dependency, `pytest` failed at
+**collection** (`ModuleNotFoundError: No module named 'structlog'`) — every
+test "failed" before running. With the import gone, the suite collects and
+passes on an unchanged venv.
+
+## 3. Kept from 2.4 (unchanged in 2.4.1)
+
+- **Durable-by-default storage** — SQLite at `./data/opsmesh.db`;
+  `:memory:` opt-out; storage location logged at startup;
+  `tests/unit/test_durability_defaults.py` (6 tests).
+- **About & docs page** (`/ui/about.html`) — minus the removed section.
+- **UI cleanup** — no email-status pill/banner, `+ New lead` quick action,
+  completed cross-links (run ↔ lead ↔ approval), placeholder audit.
+- **README** — competitor comparison (Clay / Instantly / Outreach / Artisan /
+  11x), storage model, Render/Docker note.
 
 ## Verification
 
-| What | How |
+| What | Result |
 | --- | --- |
-| 12 new tests | link signing (tamper/wrong-id/empty), public API (full email-link decision, 403/404/409/422 paths), notifier (link in body, fail-soft, no-recipient), supervisor wiring (Gate 2 → exactly one email) |
-| 6 durability tests | defaults, opt-out, precedence, restart persistence, zero-env boot |
-| Browser E2E | lead created → Gate 2 approval → signed link opened in headless Chrome → Approve clicked → "Decision recorded" → run resumed to `sent` with an honest `skipped_kill_switch` delivery badge |
-| Full suite | see the test counts in the README (both dependency matrices) |
+| Full suite (both dependency matrices) | **949 passed, 5 skipped** each (957 − 12 removed approval-link tests + 4 new deploy-fix tests) |
+| Eval suite | 32/32 (100%) |
+| Boot from the extracted zip, zero env vars | `./data/opsmesh.db` created; `/ui/*` serves; store reports `sqlite` |
+| Non-root simulation | unwritable path → friendly RuntimeError (not a bare traceback); Dockerfile ordering asserted by test |
+| Fresh venv (no structlog) | suite collects and passes — the collection crash class is gone |
 
-## Files changed (new)
+## Upgrade
 
-- `opsmesh/adapters/notifier/email.py`
-- `opsmesh/approval_links.py`
-- `opsmesh/api/routes/public_approval.py`
-- `opsmesh/static/approve.html`
-- `opsmesh/static/about.html`
-- `tests/unit/test_approval_links_and_notifier.py`
-- `tests/unit/test_durability_defaults.py`
+Overwrite your repo with the zip contents (or `git pull`), then:
 
-## Files changed (modified)
+```powershell
+python -m pytest tests/ -q     # expect: 949 passed, 5 skipped
+uvicorn opsmesh.api.app:create_app --factory --host 0.0.0.0 --port 8000
+```
 
-- `opsmesh/config.py` — durable default, `notify_email_to`, `public_base_url`
-- `opsmesh/adapters/db/connection.py` — `:memory:` opt-out handling
-- `opsmesh/api/app.py` — storage logging, public-approval wiring, version 2.4.0
-- `opsmesh/supervisor.py` — notifier param + `_notify_gate`, logger fix
-- `opsmesh/worker.py` — `build_notifier`, wired into both Supervisor builds
-- `opsmesh/static/js/shell.js` — pill removed, About nav, `+ New lead` CTA
-- `opsmesh/static/dashboard.html` — email banner removed
-- `opsmesh/static/leads.html` — `?new=1` deep link
-- `opsmesh/static/runs.html` — lead-detail cross-link
-- `opsmesh/static/css/app.css` — `.nav-cta`
-- `tests/conftest.py` — `:memory:` for the suite
-- `.env.example`, `.gitignore`, `.dockerignore`
+On Render: push, and the rebuild picks up the Dockerfile fix automatically.

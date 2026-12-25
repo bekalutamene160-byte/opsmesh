@@ -39,23 +39,6 @@ from opsmesh.supervisor import Supervisor
 logger = logging.getLogger(__name__)
 
 
-def build_notifier(settings, email_provider):
-    """OpsMesh 2.4: approval-notification channel for the supervisor.
-
-    Returns an EmailNotifier when a real email provider is configured AND
-    OPSMESH_NOTIFY_EMAIL_TO is set (where approval emails go); otherwise the
-    MockNotifier (captures to a list — the dashboard badge stays the only
-    human surface, exactly like before 2.4).
-    """
-    try:
-        from opsmesh.adapters.notifier.email import create_notifier
-        return create_notifier(email_provider=email_provider, settings=settings)
-    except Exception as exc:  # fail-soft: notifications are never fatal
-        logger.warning("notifier_init_failed: %s", exc)
-        from opsmesh.adapters.notifier.mock import MockNotifier
-        return MockNotifier()
-
-
 # Polling interval: 1 second (Engineering Contract).
 POLL_INTERVAL_SECONDS = 1.0
 
@@ -432,7 +415,6 @@ def _build_default_worker() -> "Worker":
         approvals=approval_gate,
         gateway=gateway,
         lead_store=lead_store,
-        notifier=build_notifier(settings, email),
     )
 
     return Worker(
@@ -622,7 +604,6 @@ def build_in_process_supervisor(settings, store, approval_gate, lead_store,
         approvals=approval_gate,
         gateway=gateway,
         lead_store=lead_store,
-        notifier=build_notifier(settings, email),
     )
     # Attach the reconcilers + outbox so the caller (app.py / _main_async) can
     # pass them to the Worker + expose them via /worker/status.

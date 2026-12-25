@@ -153,19 +153,6 @@ class Settings(BaseSettings):
     # --- Session cookie signing ---
     session_secret: str = ""
 
-    # --- Approval notifications (OpsMesh 2.4) ---
-    # Where approval-request emails are sent (the workspace owner's inbox).
-    # When set + a real email provider is configured, every Gate 1/Gate 2
-    # pause emails you a signed one-click decision link — approve from your
-    # phone without signing in to the platform. Empty = no emails (the
-    # dashboard badge remains the only surface).
-    notify_email_to: str = ""
-    # Public base URL of this deployment (e.g. https://opsmesh.yourco.com).
-    # Used to build the absolute links inside notification emails. When
-    # empty, emails still send but links are relative (fine when you read
-    # email on the same host; set it for anything real).
-    public_base_url: str = ""
-
     # --- Google OAuth (production; local dev uses mock auth) ---
     # Used to verify Google ID tokens issued by Google Identity Services.
     # When google_oauth_client_id is empty, auth falls back to dev mode

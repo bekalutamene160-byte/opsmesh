@@ -3,12 +3,12 @@
    Each page calls OPSMESH.renderShell("page-id") at load.
 
    OpsMesh 2.4 changes:
-     - Removed the "EMAIL DEMO/LIVE" pill from the sidebar (email status
-       lives where the operator acts on it: Integrations → Email delivery).
+     - No email-status pill: email status lives where the operator acts on
+       it (Integrations → Email delivery), not on every page.
      - "About & docs" nav entry (what OpsMesh is, how email/approvals work,
        how to connect a website).
-     - Quick actions row: + New lead, and a live approvals shortcut.
-     - Live approvals badge retained; email status badge removed.
+     - Quick action: + New lead (deep-links /ui/leads.html?new=1).
+     - Live approvals badge retained.
    ========================================================================= */
 (function (global) {
   "use strict";

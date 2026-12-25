@@ -42,10 +42,6 @@ from opsmesh.api.routes.webhook import configure_webhook_route, router as webhoo
 from opsmesh.api.routes.metrics import configure_metrics_route, router as metrics_router
 from opsmesh.api.routes.dashboard import configure_dashboard_route, router as dashboard_router
 from opsmesh.api.routes.approvals import configure_approvals_route, router as approvals_router
-from opsmesh.api.routes.public_approval import (
-    configure_public_approval_route,
-    router as public_approval_router,
-)
 from opsmesh.api.routes.runs import configure_runs_route, router as runs_router
 from opsmesh.api.routes.integrations import router as integrations_router
 from opsmesh.api.routes.tally_webhook import configure_tally_route, router as tally_router
@@ -328,9 +324,6 @@ def create_app(
     configure_metrics_route(store, queue, workspace_id)
     configure_dashboard_route(store, queue, workspace_id)
     configure_approvals_route(approval_gate, queue=queue)
-    configure_public_approval_route(
-        approval_gate, queue=queue, lead_store=lead_store, state_store=store,
-    )
     configure_runs_route(store)
     configure_tally_route(
         intake_service,
@@ -496,7 +489,7 @@ def create_app(
     app = FastAPI(
         title="OPSMESH",
         description="Evidence-aware, human-supervised B2B Lead-to-Opportunity Operations Agent",
-        version="2.4.0",
+        version="2.4.1",
         lifespan=lifespan,
     )
 
@@ -619,8 +612,6 @@ def create_app(
     app.include_router(metrics_router)
     app.include_router(dashboard_router)
     app.include_router(approvals_router)
-    # OpsMesh 2.4: signed email-link approval surface (no sign-in).
-    app.include_router(public_approval_router)
     app.include_router(runs_router)
     app.include_router(integrations_router)
     app.include_router(tally_router)

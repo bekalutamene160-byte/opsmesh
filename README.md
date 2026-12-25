@@ -1,7 +1,7 @@
 # OPSMESH
 
 [![CI](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-957%20passed-brightgreen)](#testing)
+[![Tests](https://img.shields.io/badge/tests-949%20passed-brightgreen)](#testing)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](#platform-support)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -10,7 +10,6 @@
 OPSMESH researches each inbound lead, qualifies it, drafts a personalized outreach email, then **pauses for a human approval** before anything sends. Every action is checkpointed, every email is gated by a signed approval, every claim is checked against evidence, and every tool call routes through a policy-enforcing gateway.
 
 - **Two human gates**: Gate 1 pauses when research is insufficient; Gate 2 pauses before any email is sent.
-- **Approve from your inbox (2.4)**: each pause can email you a signed one-click decision link — approve, request changes, or reject from your phone, no sign-in. The link is single-use, expiring, and grants exactly one decision.
 - **Durable by default (2.4)**: SQLite at `./data/opsmesh.db` out of the box — leads, runs, approvals, and email history survive restarts and redeploys. Postgres for scale.
 - **Hardened tool gateway**: approvals are payload-hash-bound, single-use, workspace-scoped, and rate-limited — a forged or replayed send is rejected before the provider is ever called.
 - **Input + output guardrails**: PII is redacted before the LLM sees it, prompt-injection patterns are blocked, drafts are length-capped and recipient-validated.
@@ -26,9 +25,9 @@ OPSMESH researches each inbound lead, qualifies it, drafts a personalized outrea
 | --- | --- |
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Leads](docs/screenshots/leads.png) |
 
-| Approvals — Gate 2 queue | Approve from email (2.4) — no sign-in needed |
+| Approvals — Gate 2 queue: review, approve, reject | Runs — full pipeline state machine visibility |
 | --- | --- |
-| ![Approvals](docs/screenshots/approvals.png) | ![Approve from email](docs/screenshots/approve.png) |
+| ![Approvals](docs/screenshots/approvals.png) | ![Runs](docs/screenshots/runs.png) |
 
 | Activity — email + lead history timeline | About & docs (2.4) — the whole story in one page |
 | --- | --- |
@@ -167,6 +166,8 @@ python -m opsmesh.worker
 ```
 
 > **Zero-config durability (2.4):** with no database env vars at all, data lives in `./data/opsmesh.db` and survives restarts. Demo mode (`OPSMESH_ACCESS_MODE=single_user_demo`, the default) runs the worker in-process and skips auth. No API keys are required to explore — mock providers return deterministic data and the email kill switch is ON by default. See **About & docs** in the app for the full walkthrough.
+>
+> **Docker / Render note (2.4.1):** the Dockerfile pre-creates `/app/data` writable by the non-root user, so the default path works in containers. Keep in mind a container's filesystem is still **ephemeral** — for data that survives redeploys on Render/Heroku, either mount a persistent disk at `/app/data` (Render → Disks) or set `OPSMESH_DATABASE_URL` to a managed Postgres (the `render.yaml` blueprint already wires one). If a path is ever unwritable, startup fails with a plain-English error listing three fixes instead of a bare traceback.
 
 ---
 
@@ -184,15 +185,6 @@ All configuration is via environment variables (prefix `OPSMESH_`). See `.env.ex
 | `OPSMESH_CRM_API_KEY` | HubSpot private app token. Blank → mock. |
 | `OPSMESH_DATABASE_URL` | Postgres connection string (prod/multi-instance). Blank → durable SQLite at `./data/opsmesh.db`. |
 | `OPSMESH_DATABASE_PATH` | `./data/opsmesh.db` (default) — move the SQLite file anywhere. `:memory:` = ephemeral (tests only). |
-
-### Approvals from your inbox (OpsMesh 2.4)
-
-| Variable | Default | Description |
-|---|---|---|
-| `OPSMESH_NOTIFY_EMAIL_TO` | *(empty)* | Where approval-request emails go (your inbox). Empty → no emails; the dashboard badge remains the surface. |
-| `OPSMESH_PUBLIC_BASE_URL` | *(empty)* | This deployment's public URL (e.g. `https://opsmesh.yourco.com`) — used to build absolute links in notification emails. |
-
-With both set and a real email provider configured, every Gate 1/Gate 2 pause sends a signed one-click decision link: open it on your phone, see the draft, approve / request changes / reject — no sign-in. The link is HMAC-signed against the approval id, single-use, expiring, and grants exactly one decision (the same payload-hash-bound guarantees as a dashboard decision, audited as `email_link:...`).
 
 ### Integrations (connect your website)
 
@@ -505,10 +497,10 @@ Gate 1 (AWAITING_EVIDENCE_REVIEW) pauses when research is insufficient. Gate 2 (
 ```bash
 # Unit + integration tests (mock providers)
 python -m pytest tests/ -q
-# 957 passed, 5 skipped (including the lead-sources API, the Resend
+# 949 passed, 5 skipped (including the lead-sources API, the Resend
 # delivery-webhook suite, the full fake-Resend E2E loop, the cross-platform
 # SQLite cancellation-safety regressions, the durability-by-default suite,
-# and the signed approval-link + email-notifier tests)
+# and the deploy-permission-fix regressions)
 
 # Eval suite (32 scenarios)
 make eval
@@ -533,8 +525,8 @@ OpsMesh 2.4 is verified on **both** dependency generations, so a fresh
 
 | Matrix | Python | fastapi / starlette | Suite result |
 | --- | --- | --- | --- |
-| Pinned (`requirements.txt`) | 3.11 – 3.12 | 0.115.6 / 0.41.x | 957 passed, 5 skipped |
-| Latest (Dec 2026) | 3.13 | 0.168.x / 1.11.x | 957 passed, 5 skipped |
+| Pinned (`requirements.txt`) | 3.11 – 3.12 | 0.115.6 / 0.41.x | 949 passed, 5 skipped |
+| Latest (Dec 2026) | 3.13 | 0.168.x / 1.11.x | 949 passed, 5 skipped |
 
 Windows-specific notes (all fixed in 2.3.1 — see
 [UPGRADE-2.3.1-HOTFIX-REPORT.md](UPGRADE-2.3.1-HOTFIX-REPORT.md)):

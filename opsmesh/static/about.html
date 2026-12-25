@@ -100,22 +100,6 @@
             '</p>' +
           '</div>' +
 
-          /* ---------- Approvals without signing in ---------- */
-          '<div class="card">' +
-            '<h2>Approving without signing in</h2>' +
-            '<p style="line-height:1.7; color:var(--text-secondary,#c3cad6);">' +
-              'When a run pauses at a gate, OpsMesh can email you a <strong>signed one-click decision link</strong>. ' +
-              'Open it on your phone, see the draft, and approve, request changes, or reject — no login required. ' +
-            '</p>' +
-            '<p style="line-height:1.7; color:var(--text-dim,#98a2b3); margin-top:10px; font-size:14px;">' +
-              'To enable it, set two variables: <code>OPSMESH_NOTIFY_EMAIL_TO</code> (your inbox) and ' +
-              '<code>OPSMESH_PUBLIC_BASE_URL</code> (this deployment\u2019s public URL), with a working email provider. ' +
-              'Each link is HMAC-signed against the approval id, works exactly once, expires with the approval, and grants ' +
-              'nothing beyond that single decision. Every choice — dashboard or email — lands in the same audit trail, ' +
-              'stamped with how it was made.' +
-            '</p>' +
-          '</div>' +
-
           /* ---------- Integrating ---------- */
           '<div class="card">' +
             '<h2>Connecting your website &amp; lead sources</h2>' +

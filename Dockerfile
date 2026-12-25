@@ -15,6 +15,14 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy the application (respects .dockerignore — .env, venv, __pycache__ excluded)
 COPY --chown=opsmesh:opsmesh . .
 
+# OpsMesh 2.4.1: the default SQLite path is /app/data/opsmesh.db. WORKDIR is
+# root-owned, so the non-root user could NOT create ./data at runtime — this
+# was the Render "PermissionError: [Errno 13] Permission denied: './data'"
+# crash. Pre-create the directory with the right owner here. (Deployments that
+# set OPSMESH_DATABASE_URL to Postgres, or point OPSMESH_DATABASE_PATH at a
+# mounted volume, simply ignore this directory.)
+RUN mkdir -p /app/data && chown opsmesh:opsmesh /app/data && chmod 755 /app/data
+
 # Switch to non-root user
 USER opsmesh
 

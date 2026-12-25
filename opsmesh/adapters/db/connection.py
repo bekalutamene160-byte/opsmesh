@@ -78,10 +78,28 @@ async def init_db(
         await _ensure_pg_pool()
         await _init_pg_schema()
     elif _db_backend == "sqlite":
-        # Ensure the directory exists
+        # Ensure the directory exists — with a plain-English error if it
+        # can't be created (e.g. a container running as a non-root user
+        # whose WORKDIR is root-owned, or a read-only volume mount).
         db_dir = os.path.dirname(_db_path or "")
         if db_dir:
-            os.makedirs(db_dir, exist_ok=True)
+            try:
+                os.makedirs(db_dir, exist_ok=True)
+            except OSError as exc:
+                # PermissionError (non-root user, root-owned parent) and
+                # NotADirectoryError (a file occupies the path) — both are
+                # "this path is not usable" for the same reasons.
+                raise RuntimeError(
+                    f"Cannot create the database directory '{db_dir}' "
+                    f"({type(exc).__name__}: {exc}). Fix one of these ways:\n"
+                    f"  1. Make the directory writable by the app user "
+                    f"(e.g. chown/chmod on the host or in the Dockerfile).\n"
+                    f"  2. Point OPSMESH_DATABASE_PATH at a writable path "
+                    f"(e.g. a mounted volume).\n"
+                    f"  3. Set OPSMESH_DATABASE_URL to a Postgres instance "
+                    f"instead (recommended for cloud deploys).\n"
+                    f"Current setting: OPSMESH_DATABASE_PATH={_db_path}"
+                ) from exc
         # Set pragmas on a connection and close it (persisted to the DB file)
         async with aiosqlite.connect(_db_path) as conn:
             await conn.execute("PRAGMA journal_mode=WAL")
