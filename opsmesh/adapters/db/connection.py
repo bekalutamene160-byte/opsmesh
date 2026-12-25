@@ -35,6 +35,7 @@ USAGE:
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Optional, Literal
 
@@ -162,24 +163,67 @@ def get_db_url() -> Optional[str]:
 
 
 class _SqliteConnectionContextManager:
-    """Async context manager for aiosqlite connections with WAL + busy_timeout."""
+    """Async context manager for aiosqlite connections with WAL + busy_timeout.
+
+    Cancellation-safety (OpsMesh 2.3.1): if the task is cancelled between
+    aiosqlite.connect() and the PRAGMA block completing, __aenter__ raises
+    CancelledError and __aexit__ NEVER runs — the connection object (and its
+    worker thread) leaks. On Windows the leaked sqlite handle keeps the .db
+    file locked (WinError 32 on os.unlink); the orphaned aiosqlite thread
+    later calls back into the closed event loop ("Event loop is closed"
+    warning in pytest). Shielding the connect+PRAGMA sequence and closing
+    the connection on ANY __aenter__ failure closes both failure modes.
+    """
 
     def __init__(self, db_path: str):
         self._db_path = db_path
         self._conn: Optional[aiosqlite.Connection] = None
 
     async def __aenter__(self) -> aiosqlite.Connection:
-        self._conn = await aiosqlite.connect(self._db_path)
-        await self._conn.execute("PRAGMA journal_mode=WAL")
-        await self._conn.execute("PRAGMA busy_timeout=5000")
-        await self._conn.execute("PRAGMA synchronous=NORMAL")
-        await self._conn.execute("PRAGMA foreign_keys=ON")
-        return self._conn
+        conn = await aiosqlite.connect(self._db_path)
+        try:
+            # Shield pragma setup: a cancellation here would otherwise leak
+            # the just-opened connection (see class docstring).
+            await asyncio.shield(self._set_pragmas(conn))
+        except BaseException:
+            # Cancelled during pragma setup (or pragma failure): close the
+            # connection we already hold BEFORE propagating, so no handle
+            # and no aiosqlite thread survives.
+            try:
+                await conn.close()
+            except Exception:
+                pass
+            raise
+        self._conn = conn
+        return conn
+
+    @staticmethod
+    async def _set_pragmas(conn: aiosqlite.Connection) -> None:
+        await conn.execute("PRAGMA journal_mode=WAL")
+        await conn.execute("PRAGMA busy_timeout=5000")
+        await conn.execute("PRAGMA synchronous=NORMAL")
+        await conn.execute("PRAGMA foreign_keys=ON")
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         if self._conn is not None:
-            await self._conn.close()
+            conn = self._conn
             self._conn = None
+            try:
+                await asyncio.shield(conn.close())
+            except asyncio.CancelledError:
+                # We are being cancelled while closing. aiosqlite's close()
+                # posts the close to its worker thread and awaits its
+                # completion future — a cancellation here can strand that
+                # future. stop() re-queues a deterministic close+thread-stop
+                # (it runs synchronously on the worker thread, no awaiting
+                # needed), so the sqlite handle is always released.
+                try:
+                    conn.stop()
+                except Exception:
+                    pass
+                raise
+            except Exception:
+                pass
 
 
 # ---------------------------------------------------------------------------
@@ -397,6 +441,14 @@ _LEADS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("updated_at", "TEXT NOT NULL DEFAULT ''"),
 )
 
+# OpsMesh 2.3: runtime column migration for `sent_emails`. Databases created
+# by 2.2.x lack `last_event_at` (the Resend delivery-webhook timestamp).
+# Same guarded-ALTER pattern as _LEADS_COLUMNS: a failed ALTER means the
+# column already exists (or the table does not exist yet on a fresh DB).
+_SENT_EMAILS_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("last_event_at", "TEXT"),
+)
+
 
 async def _init_sqlite_schema(database_path: str) -> None:
     """Run the SQLite schema (idempotent — CREATE TABLE IF NOT EXISTS).
@@ -432,6 +484,13 @@ async def _init_sqlite_schema(database_path: str) -> None:
             except Exception:
                 pass  # column already exists, or table not created yet
 
+        for _col, _decl in _SENT_EMAILS_COLUMNS:
+            try:
+                await conn.execute(f"ALTER TABLE sent_emails ADD COLUMN {_col} {_decl}")
+                await conn.commit()
+            except Exception:
+                pass  # column already exists, or table not created yet
+
         # 2. Full schema — CREATE TABLE IF NOT EXISTS is idempotent, and the
         #    index statements now find their columns present.
         from opsmesh.adapters.db.schema import SCHEMA_SQLITE
@@ -450,6 +509,15 @@ async def _init_pg_schema() -> None:
             try:
                 await conn.execute(
                     f"ALTER TABLE leads ADD COLUMN IF NOT EXISTS {_col} {_decl}"
+                )
+                await conn.commit()
+            except Exception:
+                pass
+
+        for _col, _decl in _SENT_EMAILS_COLUMNS:
+            try:
+                await conn.execute(
+                    f"ALTER TABLE sent_emails ADD COLUMN IF NOT EXISTS {_col} {_decl}"
                 )
                 await conn.commit()
             except Exception:

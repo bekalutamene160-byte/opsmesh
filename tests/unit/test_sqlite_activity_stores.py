@@ -59,6 +59,97 @@ class TestSQLiteSentEmailStore:
         by_run = await store2.get_by_run("ws_1", "run_1")
         assert len(by_run) == 1
 
+    @pytest.mark.asyncio
+    async def test_webhook_delivery_lifecycle(self, sqlite_db):
+        """OpsMesh 2.3: get_by_message_id + update_delivery_status (the
+        Resend delivery-webhook write path), persisted across instances."""
+        from opsmesh.adapters.db.sqlite_activity_stores import SQLiteSentEmailStore
+        from opsmesh.models import utcnow
+
+        store = SQLiteSentEmailStore()
+        email = SentEmail(
+            workspace_id="ws_1", lead_id="lead_1", run_id="run_1",
+            recipient="founder@acme.com",
+            from_address="OpsMesh <onboarding@resend.dev>",
+            subject="Hello", body="Body", status="sent",
+            provider_message_id="resend-abc-123",
+        )
+        await store.save(email)
+
+        # Webhook lookup by provider message id
+        found = await store.get_by_message_id("resend-abc-123")
+        assert found is not None
+        assert found.lead_id == "lead_1"
+        assert await store.get_by_message_id("no-such-id") is None
+
+        # delivered event
+        assert await store.update_delivery_status(
+            found.id, "delivered", last_event_at=utcnow()
+        ) is True
+        assert await store.update_delivery_status("se_missing", "x") is False
+
+        # opened event (advance), visible to a FRESH instance (durability)
+        store2 = SQLiteSentEmailStore()
+        found2 = await store2.get_by_message_id("resend-abc-123")
+        assert found2.status == "delivered"
+        assert found2.last_event_at is not None
+        await store2.update_delivery_status(found2.id, "opened", last_event_at=utcnow())
+
+        store3 = SQLiteSentEmailStore()
+        final = await store3.get_by_message_id("resend-abc-123")
+        assert final.status == "opened"
+        assert final.last_event_at is not None
+
+    @pytest.mark.asyncio
+    async def test_pre_23_database_migrates_last_event_at(self, tmp_path, monkeypatch):
+        """A database created by 2.2.x (no last_event_at column) must gain the
+        column at startup via the guarded-ALTER migration, then accept
+        webhook status updates."""
+        import sqlite3
+
+        from opsmesh.adapters.db.connection import (
+            configure_backend, init_db, reset_db_state,
+        )
+
+        reset_db_state()
+        db_path = str(tmp_path / "pre_23.db")
+        # Simulate a 2.2 schema: sent_emails WITHOUT last_event_at.
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            """CREATE TABLE sent_emails (
+                id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
+                lead_id TEXT NOT NULL, run_id TEXT NOT NULL,
+                recipient TEXT NOT NULL, from_address TEXT NOT NULL,
+                subject TEXT NOT NULL, body TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'sent',
+                provider_message_id TEXT, lead_type TEXT NOT NULL DEFAULT 'company',
+                sent_at TEXT NOT NULL)"""
+        )
+        conn.commit()
+        conn.close()
+
+        configure_backend(database_path=db_path, database_url=None)
+        await init_db(database_path=db_path, database_url=None)
+        try:
+            from opsmesh.adapters.db.sqlite_activity_stores import SQLiteSentEmailStore
+
+            store = SQLiteSentEmailStore()
+            email = SentEmail(
+                workspace_id="ws_1", lead_id="lead_1", run_id="run_1",
+                recipient="founder@acme.com",
+                from_address="OpsMesh <onboarding@resend.dev>",
+                subject="Hello", body="Body", status="sent",
+                provider_message_id="resend-old-1",
+            )
+            await store.save(email)
+            found = await store.get_by_message_id("resend-old-1")
+            assert found is not None
+            assert await store.update_delivery_status(
+                found.id, "delivered", last_event_at=None
+            ) is True
+        finally:
+            reset_db_state()
+
 
 class TestSQLiteLeadHistoryStore:
     @pytest.mark.asyncio

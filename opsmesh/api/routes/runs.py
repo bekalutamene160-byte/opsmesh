@@ -73,6 +73,8 @@ async def list_runs(
                 "updated_at": r.updated_at.isoformat() if hasattr(r.updated_at, 'isoformat') else str(r.updated_at),
                 "cost_usd": round(r.budget_used_cost_usd, 6),
                 "pending_approval_id": r.pending_approval_id,
+                "email_delivery": getattr(r, "email_delivery", None),
+                "email_delivery_detail": getattr(r, "email_delivery_detail", None),
                 "last_error": r.last_error,
             }
             for r in runs
@@ -118,6 +120,9 @@ async def get_run(run_id: str, user: dict = Depends(get_current_user)):
         "critic_feedback": run.critic_feedback,
         "pending_approval_id": run.pending_approval_id,
         "draft_attempts": run.draft_attempts,
+        "email_message_id": run.email_message_id,
+        "email_delivery": getattr(run, "email_delivery", None),
+        "email_delivery_detail": getattr(run, "email_delivery_detail", None),
         "last_error": run.last_error,
         "is_terminal": run.is_terminal(),
         "is_paused": run.is_paused(),

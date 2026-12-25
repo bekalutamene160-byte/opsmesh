@@ -875,8 +875,9 @@ class SendingSpecialist:
             return {
                 "status": "skipped",
                 "message_id": mock_id,
+                "delivery": "skipped_kill_switch",
                 "reason": "OPSMESH_EMAIL_KILL_SWITCH=true — email delivery is disabled. "
-                          "Set it to false on Render (Environment) to enable real sends.",
+                          "Set it to false in .env (or on Render → Environment) to enable real sends.",
             }
 
         # Stage B Phase 1 (P0-3): demo-mode recipient restriction.
@@ -912,6 +913,7 @@ class SendingSpecialist:
                 return {
                     "status": "skipped",
                     "message_id": None,
+                    "delivery": "skipped_demo",
                     "reason": "Demo mode needs OPSMESH_EMAIL_TEST_RECIPIENT — real email "
                               "was NOT sent. " + _demo_guidance,
                 }
@@ -924,6 +926,7 @@ class SendingSpecialist:
                 return {
                     "status": "skipped",
                     "message_id": None,
+                    "delivery": "skipped_demo",
                     "reason": f"Demo mode only sends to {test_recipient} — real email "
                               f"to {recipient} was NOT sent. " + _demo_guidance,
                 }
@@ -948,7 +951,12 @@ class SendingSpecialist:
             return {
                 "status": "sent",
                 "message_id": mock_id,
+                "delivery": "simulated",
                 "simulated": True,
+                "reason": "Email provider is MOCK (or missing) — the send was "
+                          "SIMULATED. No real email left this process. Set "
+                          "OPSMESH_EMAIL_PROVIDER=resend + OPSMESH_EMAIL_API_KEY "
+                          "+ OPSMESH_EMAIL_KILL_SWITCH=false for real delivery.",
             }
 
         # Dev/test path (no gateway, real provider): direct provider call.
@@ -973,14 +981,22 @@ class SendingSpecialist:
             )
             result = await self.email_provider.send(msg)
             await _log("sent", result.message_id)
-            return {"status": "sent", "message_id": result.message_id}
+            return {
+                "status": "sent",
+                "message_id": result.message_id,
+                "delivery": "real_sent",
+            }
         except asyncio.TimeoutError:
             await _log("unknown")
-            return {"status": "unknown", "error": "Send timed out"}
+            return {"status": "unknown", "delivery": "unknown", "error": "Send timed out"}
         except Exception as e:
             logger.error(f"Email send failed: {type(e).__name__}: {e}")
             await _log("failed")
-            return {"status": "failed", "error": f"{type(e).__name__}: {str(e)[:200]}"}
+            return {
+                "status": "failed",
+                "delivery": "failed",
+                "error": f"{type(e).__name__}: {str(e)[:200]}",
+            }
 
     async def _send_via_gateway(self, run, recipient, from_address, subject, body, _log):
         """Route the email send through the ToolGateway (P0-1).
@@ -1001,6 +1017,7 @@ class SendingSpecialist:
             await _log("failed")
             return {
                 "status": "failed",
+                "delivery": "skipped_no_approval",
                 "error": "No Gate 2 approval (pending_approval_id is empty) — send blocked",
             }
 
@@ -1040,7 +1057,11 @@ class SendingSpecialist:
             # The provider_router returns the SendResult; extract message_id.
             message_id = getattr(result, "message_id", None) or str(result)
             await _log("sent", message_id)
-            return {"status": "sent", "message_id": message_id}
+            return {
+                "status": "sent",
+                "message_id": message_id,
+                "delivery": "real_sent",
+            }
         except GatewayError as e:
             logger.warning(
                 f"Send blocked by gateway: [{e.tool_name}] {e.code}: {e.message}"
@@ -1048,12 +1069,17 @@ class SendingSpecialist:
             await _log("failed")
             return {
                 "status": "failed",
+                "delivery": "gateway_blocked",
                 "error": f"gateway:{e.code}:{e.message[:140]}",
             }
         except Exception as e:
             logger.error(f"Email send failed: {type(e).__name__}: {e}")
             await _log("failed")
-            return {"status": "failed", "error": f"{type(e).__name__}: {str(e)[:200]}"}
+            return {
+                "status": "failed",
+                "delivery": "failed",
+                "error": f"{type(e).__name__}: {str(e)[:200]}",
+            }
 
 
 # ---------------------------------------------------------------------------

@@ -314,6 +314,27 @@
       return '<span class="badge ' + kind + '">' + ui.escape(state) + "</span>";
     },
 
+    // OpsMesh 2.3 — the honest email badge. A run can reach "sent" (pipeline
+    // completed) while the email was actually SKIPPED (kill switch / demo
+    // guard) or only SIMULATED (mock provider). This badge tells the operator
+    // what really happened at the send step, fixing the "it says sent but
+    // nothing arrived" confusion.
+    emailDeliveryBadge(d) {
+      if (!d) return '<span class="badge neutral">--</span>';
+      const map = {
+        real_sent: ["success", "Real send"],
+        simulated: ["warning", "Simulated"],
+        skipped_kill_switch: ["warning", "Skipped (kill switch)"],
+        skipped_demo: ["warning", "Skipped (demo guard)"],
+        skipped_no_approval: ["danger", "Blocked (no approval)"],
+        gateway_blocked: ["danger", "Blocked (gateway)"],
+        failed: ["danger", "Failed"],
+        unknown: ["neutral", "Unknown"],
+      };
+      const m = map[d] || ["neutral", d];
+      return '<span class="badge ' + m[0] + '">' + ui.escape(m[1]) + "</span>";
+    },
+
     showLoading(target, message) {
       const el = typeof target === "string" ? document.querySelector(target) : target;
       if (!el) return;

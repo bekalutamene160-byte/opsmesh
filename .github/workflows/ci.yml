@@ -8,21 +8,40 @@ on:
 
 jobs:
   test:
-    name: Unit tests + eval suite (mock providers)
+    name: Unit tests + eval suite (${{ matrix.deps }}, py${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # OpsMesh 2.3.1: both dependency generations are supported — the
+        # pinned requirements.txt (fastapi 0.115 / starlette 0.41) and a
+        # fresh resolve (fastapi 0.168 / starlette 1.11). The version-robust
+        # route introspection + cancellation-safe SQLite layer keep the
+        # suite green on both; CI pins the claim.
+        include:
+          - deps: "pinned"
+            python-version: "3.12"
+            resolve: "requirements.txt"
+          - deps: "latest"
+            python-version: "3.13"
+            resolve: "requirements-latest.txt"
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
+          if [ "${{ matrix.deps }}" = "pinned" ]; then
+            pip install -r requirements.txt -r requirements-dev.txt
+          else
+            pip install -r requirements-latest.txt
+          fi
 
       - name: Run test suite
         run: python -m pytest tests/ -q --ignore=tests/integration
@@ -40,7 +59,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: eval-results
+          name: eval-results-${{ matrix.deps }}
           path: eval_results.jsonl
 
   lint:

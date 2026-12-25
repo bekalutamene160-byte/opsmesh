@@ -210,11 +210,13 @@ CREATE TABLE IF NOT EXISTS sent_emails (
     status TEXT NOT NULL DEFAULT 'sent',
     provider_message_id TEXT,
     lead_type TEXT NOT NULL DEFAULT 'company',
-    sent_at TEXT NOT NULL
+    sent_at TEXT NOT NULL,
+    last_event_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sent_workspace_time ON sent_emails(workspace_id, sent_at);
 CREATE INDEX IF NOT EXISTS idx_sent_lead ON sent_emails(lead_id);
 CREATE INDEX IF NOT EXISTS idx_sent_run ON sent_emails(run_id);
+CREATE INDEX IF NOT EXISTS idx_sent_message_id ON sent_emails(provider_message_id);
 
 -- 11. lead_history (Stage B Phase 4 — durable interaction timeline / memory)
 CREATE TABLE IF NOT EXISTS lead_history (
@@ -495,12 +497,14 @@ SCHEMA_POSTGRES = [
         status TEXT NOT NULL DEFAULT 'sent',
         provider_message_id TEXT,
         lead_type TEXT NOT NULL DEFAULT 'company',
-        sent_at TEXT NOT NULL
+        sent_at TEXT NOT NULL,
+        last_event_at TEXT
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_sent_workspace_time ON sent_emails(workspace_id, sent_at)",
     "CREATE INDEX IF NOT EXISTS idx_sent_lead ON sent_emails(lead_id)",
     "CREATE INDEX IF NOT EXISTS idx_sent_run ON sent_emails(run_id)",
+    "CREATE INDEX IF NOT EXISTS idx_sent_message_id ON sent_emails(provider_message_id)",
 
     # 11. lead_history (Stage B Phase 4 — durable interaction timeline)
     """

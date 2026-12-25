@@ -66,14 +66,17 @@ class Settings(BaseSettings):
     production_mode: bool = False  # when True: fail closed if DB not configured
 
     # --- In-process worker (single-service deployments) ---
-    # When the API and worker share a single process (e.g., a free-tier
-    # Render web service with no separate worker + no Postgres), the worker
-    # runs as a background asyncio task inside the API process. This shares
-    # the in-memory store/queue/lead_store/approval_store so leads created
-    # by the API are visible to the worker's specialists.
-    #   "auto"  (default): enabled when store is in-memory (no DB configured)
-    #   "true":  always enabled (even with a DB — useful for single-service prod)
-    #   "false": always disabled (use a separate `python -m opsmesh.worker` process)
+    # When the API and worker share a single process (e.g., local dev or a
+    # free-tier Render web service), the worker runs as a background asyncio
+    # task inside the API process. This shares the store/queue/lead_store/
+    # approval_store so leads created by the API are visible to the worker's
+    # specialists.
+    #   "auto"  (default): enabled for in-memory AND SQLite stores (both are
+    #            single-process local setups — OpsMesh 2.3 fix: before, SQLite
+    #            got no worker and leads sat in the queue forever)
+    #   "true":  always enabled (even with Postgres — single-service prod)
+    #   "false": always disabled (use a separate `python -m opsmesh.worker`
+    #            process — the recommended Postgres deployment shape)
     worker_in_process: str = "auto"
 
     # --- Engineering Contract §2: Maximums ---
@@ -120,6 +123,19 @@ class Settings(BaseSettings):
     # --- Webhook ---
     webhook_secret: str = ""
     tally_webhook_secret: str = ""  # separate from the generic webhook secret
+    # OpsMesh 2.3: Resend delivery-event webhook secret (starts with "whsec_").
+    # Create it in the Resend dashboard → Webhooks → Endpoint URL
+    # https://<your-host>/api/v1/webhooks/resend and copy the signing secret.
+    # When set, OpsMesh verifies the Svix signature on every event and uses
+    # the events to advance email status (delivered/opened/bounced), record
+    # engagement memory, and resolve SEND_UNKNOWN runs with CONCLUSIVE
+    # evidence. Empty = the endpoint is disabled (fail closed).
+    resend_webhook_secret: str = ""
+    # OpsMesh 2.3: override the Resend API base URL (default
+    # https://api.resend.com). Used by the integration test suite to prove
+    # the send path against a local fake Resend, and by deployments that
+    # route provider traffic through a proxy. Empty = the real API.
+    resend_base_url: str = ""
     # Publishable token for the embed widget (static sites, no backend).
     # Safe to expose in browser JS — the public endpoint can ONLY create
     # leads, never read/send/approve. Empty = public endpoint disabled.

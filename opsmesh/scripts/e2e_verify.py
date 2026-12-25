@@ -165,6 +165,17 @@ async def main(base: str) -> int:
         if e["status"] == "skipped":
             print(f"       (skip reason surfaced: {e.get('detail', '')[:120]})")
 
+        # OpsMesh 2.3: the run record must carry the HONEST delivery outcome
+        # (real_sent / simulated / skipped_kill_switch / skipped_demo / failed).
+        delivery = run.get("email_delivery")
+        if delivery is None:
+            bad("run has no email_delivery field (is this a pre-2.3 server?)")
+        elif delivery in ("real_sent",):
+            ok(f"email_delivery={delivery} — a real email left the process")
+        else:
+            ok(f"email_delivery={delivery} — honestly labeled "
+               f"({(run.get('email_delivery_detail') or '')[:100]})")
+
         # ------------------------------------------------------------------
         step("7. lead disposition lifecycle")
         r = await c.get(f"/api/v1/leads/{lead_id}")
@@ -212,6 +223,20 @@ async def main(base: str) -> int:
             return 1
         ok(f"activity feed shows research/qualify/draft events "
            f"({len(events)} events, {len(activity.get('sent_emails', []))} sent emails)")
+
+        # ------------------------------------------------------------------
+        step("11. Resend delivery webhook (OpsMesh 2.3)")
+        r = await c.post("/api/v1/webhooks/resend", json={"type": "email.delivered"})
+        # 503 = feature not configured (fail closed) — that is the correct
+        # behavior on a default deployment. 401 = configured but unsigned.
+        # Anything else (200/400 on an unsigned post) would be a security hole.
+        if r.status_code == 503:
+            ok("webhook endpoint disabled without a secret (fail closed)")
+        elif r.status_code == 401:
+            ok("webhook endpoint rejects unsigned events (secret configured)")
+        else:
+            bad(f"webhook endpoint returned {r.status_code} for an unsigned "
+                "post — expected 503 (no secret) or 401 (bad signature)")
 
     print("\n" + "=" * 64)
     print(f"RESULT: {len(PASS)} checks passed, {len(FAIL)} failed")

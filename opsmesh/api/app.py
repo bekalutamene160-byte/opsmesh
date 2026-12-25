@@ -55,6 +55,10 @@ from opsmesh.api.routes.email_admin import (
     configure_email_admin_routes,
     router as email_admin_router,
 )
+from opsmesh.api.routes.resend_webhook import (
+    configure_resend_webhook_route,
+    router as resend_webhook_router,
+)
 from opsmesh.api.routes.stats import (
     configure_stats_route,
     router as stats_router,
@@ -346,22 +350,42 @@ def create_app(
         lead_source_store=lead_source_store,
         workspace_id=workspace_id,
     )
+    # OpsMesh 2.3: Resend delivery-event webhook (delivered/opened/bounced/...).
+    # Shares the SAME stores as the API + in-process worker, so webhook-driven
+    # status updates are immediately visible in the Activity tab and lead
+    # detail. Fail-closed: when OPSMESH_RESEND_WEBHOOK_SECRET is empty the
+    # endpoint answers 503 instead of accepting unsigned events.
+    configure_resend_webhook_route(
+        sent_email_store=sent_email_store,
+        history_store=history_store,
+        state_store=store,
+        memory_service=memory_service,
+        default_workspace_id=workspace_id,
+    )
 
     # Configure structured logging (JSON output with PII redaction)
     configure_logging()
 
     # Determine whether to run the worker in-process. When enabled, the worker
     # runs as a background asyncio task inside the API process, sharing the
-    # in-memory store/queue/lead_store/approval_store. This is essential for
+    # store/queue/lead_store/approval_store. This is essential for
     # single-service deployments (e.g., a free-tier Render web service with no
-    # separate worker process and no Postgres database).
+    # separate worker process, or local dev with one terminal).
+    #
+    # OpsMesh 2.3 fix: "auto" now ALSO covers SQLite. Before, auto only
+    # enabled the in-process worker for the in-memory store — a local dev who
+    # set OPSMESH_DATABASE_PATH=./opsmesh.db (the .env.example default!) got
+    # NO worker at all unless they also ran `python -m opsmesh.worker`, so
+    # leads sat in the queue forever and the workflow never ran. SQLite is a
+    # single-process local deployment exactly like in-memory; Postgres
+    # multi-process deployments keep auto = off (run a separate worker).
     worker_mode = settings.worker_in_process.strip().lower()
     if worker_mode == "true":
         run_in_process_worker = True
     elif worker_mode == "false":
         run_in_process_worker = False
     else:  # "auto" (default)
-        run_in_process_worker = (store_type == "in_memory")
+        run_in_process_worker = store_type in ("in_memory", "sqlite")
 
     # Lifespan: initialize DB on startup, cleanup on shutdown.
     # This runs INSIDE uvicorn's event loop -- the ONLY place we can call
@@ -429,7 +453,7 @@ def create_app(
     app = FastAPI(
         title="OPSMESH",
         description="Evidence-aware, human-supervised B2B Lead-to-Opportunity Operations Agent",
-        version="0.1.0",
+        version="2.3.1",
         lifespan=lifespan,
     )
 
@@ -561,6 +585,7 @@ def create_app(
     # OpsMesh 2.2: email admin (status + test send) + dashboard stats.
     app.include_router(email_admin_router)
     app.include_router(stats_router)
+    app.include_router(resend_webhook_router)
     # Stage B Phase 5: Google OAuth is gated on access_mode. In
     # single_user_demo mode (the default), the OAuth router is NOT mounted —
     # visiting / opens the dashboard directly. The auth_google.py module

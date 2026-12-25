@@ -128,6 +128,12 @@ def _guidance(settings, provider) -> list[str]:
                 "(OPSMESH_EMAIL_TEST_RECIPIENT). To send to ANY recipient, switch "
                 "OPSMESH_ACCESS_MODE=multi_user with OAuth, or run a private deployment."
             )
+    if not getattr(settings, "resend_webhook_secret", ""):
+        steps.append(
+            "Optional: add OPSMESH_RESEND_WEBHOOK_SECRET (from Resend dashboard → "
+            "Webhooks → endpoint https://<your-host>/api/v1/webhooks/resend) to "
+            "track delivered/opened/bounced live in the Activity tab."
+        )
     return steps
 
 
@@ -172,6 +178,10 @@ async def email_status():
         "demo_mode": is_demo_mode(settings),
         "test_recipient": _mask(settings.email_test_recipient),
         "sender_identity": settings.workspace_sender_identity,
+        # OpsMesh 2.3: is the Resend delivery-event webhook wired? When true,
+        # delivered/opened/bounced events advance the email status in the
+        # Activity tab and conclusively resolve SEND_UNKNOWN runs.
+        "webhook_configured": bool(getattr(settings, "resend_webhook_secret", "")),
         "smtp": {
             "host": settings.smtp_host or "",
             "port": settings.smtp_port,

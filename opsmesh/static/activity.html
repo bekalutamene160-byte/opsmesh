@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPSMESH -- Activity</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=9">
+  <link rel="stylesheet" href="/ui/css/app.css?v=10">
   <style>
     .email-card {
       background: var(--surface);
@@ -94,8 +94,13 @@
       border-radius: 4px;
       white-space: pre-wrap;
     }
-    .status-sent { background: rgba(46,204,113,0.15); color: var(--success); }
-    .status-skipped { background: rgba(154,163,178,0.15); color: var(--text-dim); }
+    .status-sent { background: rgba(52,152,219,0.15); color: var(--info); }
+    .status-delivered { background: rgba(46,204,113,0.15); color: var(--success); }
+    .status-opened { background: rgba(155,89,182,0.15); color: var(--purple); }
+    .status-clicked { background: rgba(46,204,113,0.25); color: var(--success); }
+    .status-bounced, .status-complained, .status-suppressed { background: rgba(231,76,60,0.15); color: var(--danger); }
+    .status-delivery_delayed { background: rgba(243,156,18,0.15); color: var(--warning); }
+    .status-skipped, .status-skipped_demo { background: rgba(154,163,178,0.15); color: var(--text-dim); }
     .status-failed { background: rgba(231,76,60,0.15); color: var(--danger); }
     .status-unknown { background: rgba(243,156,18,0.15); color: var(--warning); }
     .icon-create { background: rgba(52,152,219,0.15); color: var(--info); }
@@ -135,8 +140,8 @@
     </div>
   </div>
 
-  <script src="/ui/js/app.js?v=9"></script>
-  <script src="/ui/js/shell.js?v=9"></script>
+  <script src="/ui/js/app.js?v=10"></script>
+  <script src="/ui/js/shell.js?v=10"></script>
   <script>
     (async function () {
       try {

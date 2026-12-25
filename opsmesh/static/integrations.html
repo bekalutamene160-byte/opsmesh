@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OpsMesh — Integrations</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=9">
+  <link rel="stylesheet" href="/ui/css/app.css?v=10">
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/ui/js/app.js?v=9"></script>
-  <script src="/ui/js/shell.js?v=9"></script>
+  <script src="/ui/js/app.js?v=10"></script>
+  <script src="/ui/js/shell.js?v=10"></script>
   <script>
     (async function () {
       const ok = await OPSMESH.auth.requireAuth();
@@ -203,8 +203,13 @@
                 : '<span class="badge danger">not set</span>') +
               row("Sender identity", "<code>" + ui.escape(st.sender_identity || "--") + "</code>") +
               smtpLine +
-              row("Sends (recorded)", (sends.sent || 0) + " sent · " + (sends.skipped || 0) + " skipped · " +
-                (sends.skipped_demo || 0) + " skipped-demo · " + (sends.failed || 0) + " failed") +
+              row("Delivery webhook", st.webhook_configured
+                ? '<span class="badge success">configured — delivered/opened/bounced tracked live</span>'
+                : '<span class="badge neutral">not configured (optional — Resend dashboard → Webhooks)</span>') +
+              row("Sends (recorded)", (sends.sent || 0) + " sent · " + (sends.delivered || 0) + " delivered · " +
+                (sends.opened || 0) + " opened · " + (sends.bounced || 0) + " bounced · " +
+                (sends.skipped || 0) + " skipped · " + (sends.skipped_demo || 0) + " skipped-demo · " +
+                (sends.failed || 0) + " failed") +
             "</table></div>" +
             '<div class="spread" style="margin-top:14px;">' +
               '<div style="flex:1;min-width:260px;">' +

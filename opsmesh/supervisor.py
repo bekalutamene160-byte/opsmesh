@@ -480,6 +480,21 @@ class Supervisor:
             # The sending specialist returns a dict with status + message_id
             if isinstance(result, dict):
                 status = result.get("status", "failed")
+                # OpsMesh 2.3 (email honesty): record WHAT ACTUALLY HAPPENED at
+                # the send step on the run record — independent of the pipeline
+                # state. A "skipped" or "simulated" send still completes the
+                # run to SENT (the demo pipeline must not die), but the run now
+                # carries the truth so the API + UI can say "Skipped (kill
+                # switch)" instead of lying "sent". This is the fix for the
+                # "it says sent but no email arrived" report.
+                delivery = result.get("delivery") or (
+                    "simulated" if result.get("simulated") else None
+                )
+                if delivery:
+                    run.email_delivery = delivery
+                    run.email_delivery_detail = (
+                        result.get("reason") or result.get("error") or ""
+                    )[:300]
                 if status in ("sent", "skipped"):
                     # Email sent (or skipped due to kill switch) → proceed to CRM sync
                     run.email_message_id = result.get("message_id")
@@ -491,6 +506,9 @@ class Supervisor:
                 else:
                     # Confirmed failure → FAILED
                     run.last_error = result.get("error", "Email send failed")
+                    if not run.email_delivery:
+                        run.email_delivery = "failed"
+                        run.email_delivery_detail = (run.last_error or "")[:300]
                     self._transition_to_sync(run, State.FAILED)
             else:
                 run.last_error = "Sending result is not a dict"

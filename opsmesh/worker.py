@@ -153,7 +153,19 @@ class Worker:
     async def stop(self) -> None:
         """Signal the worker to stop. Returns after the current job finishes.
 
-        Stage B Phase 3: also stops the background reconcilers."""
+        Stage B Phase 3: also stops the background reconcilers.
+
+        OpsMesh 2.3.1 (graceful shutdown): the old implementation cancelled
+        the worker task immediately. If the cancellation landed while the
+        loop was inside queue.claim() (an aiosqlite connection in flight),
+        the connection's __aexit__ could be skipped — on Windows the leaked
+        sqlite handle kept the .db file locked (WinError 32) and the orphaned
+        aiosqlite thread later called into the closed event loop. The loop
+        already exits cooperatively on _shutting_down; we now give it a
+        short grace period to finish its in-flight claim, and only cancel
+        as a last resort. The DB-layer guard (connection.py) remains the
+        backstop for a forced cancel.
+        """
         self._shutting_down = True
         # Stop the reconcilers.
         for r in self.reconcilers:
@@ -162,10 +174,22 @@ class Worker:
             except Exception:
                 pass
         if self._task is not None:
-            self._task.cancel()
+            # Grace period: the poll loop checks _shutting_down after each
+            # claim/sleep cycle (POLL_INTERVAL_SECONDS = 1s) — one interval
+            # plus slack is enough for a cooperative exit in the common case.
             try:
-                await self._task
-            except asyncio.CancelledError:
+                await asyncio.wait_for(asyncio.shield(self._task), timeout=2.5)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                # Still running after the grace period (a job is mid-flight
+                # or the loop is stuck): force-cancel. connection.py's
+                # cancellation-safe close handles any in-flight sqlite op.
+                self._task.cancel()
+                try:
+                    await self._task
+                except asyncio.CancelledError:
+                    pass
+            except Exception:
+                # The worker task itself errored out — nothing to join.
                 pass
         self._running = False
 

@@ -267,6 +267,26 @@ class RunRecord(BaseModel):
     # After MAX_RECONCILIATION_ATTEMPTS (5), the run is escalated — NOT auto-FAILED.
     reconciliation_attempts: int = Field(default=0, ge=0)
 
+    # --- Email delivery honesty (OpsMesh 2.3) ---
+    # The TRUTH about what happened at the send step, independent of the run's
+    # pipeline state. A run can reach SENT (pipeline completed) while the
+    # email was actually skipped (kill switch / demo guard) or only simulated
+    # (mock provider). Before 2.3 the UI showed "sent" for all of those —
+    # the "it says sent but nothing arrived" report. Values:
+    #   "real_sent"          — a real-delivery provider (Resend/SMTP) accepted the email
+    #   "simulated"          — mock provider; nothing left the process
+    #   "skipped_kill_switch"— OPSMESH_EMAIL_KILL_SWITCH=true; send blocked by policy
+    #   "skipped_demo"       — demo-mode recipient restriction tripped
+    #   "skipped_no_approval"— no Gate 2 approval; send blocked (fail closed)
+    #   "gateway_blocked"    — the ToolGateway rejected the send (policy layer)
+    #   "failed"             — the provider rejected the send (error in last_error)
+    #   "unknown"            — ambiguous timeout; reconciler will resolve
+    #   None                 — no send step has run yet (pre-2.3 runs)
+    email_delivery: Optional[str] = None
+    # Human-readable detail for email_delivery (the skip reason, provider
+    # error summary, or guidance). Sanitized — never contains secrets.
+    email_delivery_detail: Optional[str] = None
+
     # --- Last error (sanitized; NEVER contains secrets) ---
     last_error: Optional[str] = None
 
@@ -589,10 +609,18 @@ class SentEmail(BaseModel):
     body: str
     # "sent" (provider accepted), "skipped" (kill switch or no provider),
     # "failed" (provider returned an error), "unknown" (timed out).
+    # OpsMesh 2.3 delivery webhooks advance the status as Resend reports
+    # events: "delivered", "bounced", "complained", "opened", "clicked",
+    # "delivery_delayed", "suppressed". The badge in the Activity tab tells
+    # the operator exactly where the email is in its lifecycle.
     status: str = "sent"
     provider_message_id: Optional[str] = None
     lead_type: str = "company"
     sent_at: datetime = Field(default_factory=utcnow)
+    # OpsMesh 2.3: timestamp of the most recent delivery event received from
+    # the provider's webhook (delivered/opened/bounced/...). None until one
+    # arrives. Used to render "delivered 2m after send" style facts.
+    last_event_at: Optional[datetime] = None
 
 
 # ---------------------------------------------------------------------------

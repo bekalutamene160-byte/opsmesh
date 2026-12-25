@@ -47,6 +47,29 @@ class SentEmailStoreProtocol(Protocol):
         """Get all sent emails for a specific run."""
         ...
 
+    async def get_by_message_id(self, provider_message_id: str) -> Optional[SentEmail]:
+        """Find the sent-email record for a provider message id.
+
+        OpsMesh 2.3: used by the Resend delivery webhook to map an inbound
+        event (data.email_id) onto the email OpsMesh sent. Returns None when
+        no record matches (e.g. the email was sent outside OpsMesh).
+        """
+        ...
+
+    async def update_delivery_status(
+        self,
+        record_id: str,
+        status: str,
+        last_event_at: Optional["object"] = None,
+    ) -> bool:
+        """Advance a record's delivery status (OpsMesh 2.3 webhooks).
+
+        Returns True when the record was found and updated. The caller
+        (ResendWebhookProcessor) is responsible for precedence — this is a
+        blind write of the caller's decision.
+        """
+        ...
+
 
 class InMemorySentEmailStore:
     """In-memory sent-email store (dev/test/single-process deployments).
@@ -91,6 +114,28 @@ class InMemorySentEmailStore:
         ]
         result.sort(key=lambda e: e.sent_at, reverse=True)
         return result
+
+    async def get_by_message_id(self, provider_message_id: str) -> Optional[SentEmail]:
+        # Message ids are globally unique at the provider — scan every
+        # workspace (an event does not carry our workspace concept).
+        for e in reversed(self._emails):
+            if e.provider_message_id == provider_message_id:
+                return e
+        return None
+
+    async def update_delivery_status(
+        self,
+        record_id: str,
+        status: str,
+        last_event_at: Optional[object] = None,
+    ) -> bool:
+        for e in self._emails:
+            if e.id == record_id:
+                e.status = status
+                if last_event_at is not None:
+                    e.last_event_at = last_event_at
+                return True
+        return False
 
 
 __all__ = ["SentEmailStoreProtocol", "InMemorySentEmailStore"]

@@ -58,13 +58,14 @@ class SQLiteSentEmailStore:
             conn.execute(
                 """INSERT OR REPLACE INTO sent_emails
                    (id, workspace_id, lead_id, run_id, recipient, from_address,
-                    subject, body, status, provider_message_id, lead_type, sent_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    subject, body, status, provider_message_id, lead_type, sent_at,
+                    last_event_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     email.id, email.workspace_id, email.lead_id, email.run_id,
                     email.recipient, email.from_address, email.subject, email.body,
                     email.status, email.provider_message_id, email.lead_type,
-                    _iso(email.sent_at),
+                    _iso(email.sent_at), _iso(getattr(email, "last_event_at", None)),
                 ),
             )
             conn.commit()
@@ -113,6 +114,45 @@ class SQLiteSentEmailStore:
         finally:
             conn.close()
 
+    async def get_by_message_id(self, provider_message_id: str) -> Optional[SentEmail]:
+        """OpsMesh 2.3: map a Resend webhook event onto the email we sent."""
+        if not provider_message_id:
+            return None
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                """SELECT * FROM sent_emails WHERE provider_message_id = ?
+                   ORDER BY sent_at DESC LIMIT 1""",
+                (provider_message_id,),
+            ).fetchall()
+            return self._row_to_model(rows[0]) if rows else None
+        finally:
+            conn.close()
+
+    async def update_delivery_status(
+        self,
+        record_id: str,
+        status: str,
+        last_event_at: Optional[datetime] = None,
+    ) -> bool:
+        """OpsMesh 2.3: advance a record's delivery status (webhook-driven)."""
+        conn = _connect()
+        try:
+            if last_event_at is not None:
+                cursor = conn.execute(
+                    "UPDATE sent_emails SET status = ?, last_event_at = ? WHERE id = ?",
+                    (status, _iso(last_event_at), record_id),
+                )
+            else:
+                cursor = conn.execute(
+                    "UPDATE sent_emails SET status = ? WHERE id = ?",
+                    (status, record_id),
+                )
+            conn.commit()
+            return cursor.rowcount > 0
+        finally:
+            conn.close()
+
     @staticmethod
     def _row_to_model(row: sqlite3.Row) -> SentEmail:
         return SentEmail(
@@ -128,6 +168,11 @@ class SQLiteSentEmailStore:
             provider_message_id=row["provider_message_id"],
             lead_type=row["lead_type"],
             sent_at=datetime.fromisoformat(row["sent_at"]) if row["sent_at"] else utcnow(),
+            last_event_at=(
+                datetime.fromisoformat(row["last_event_at"])
+                if row.keys().__contains__("last_event_at") and row["last_event_at"]
+                else None
+            ),
         )
 
 

@@ -76,7 +76,11 @@ def create_email_provider(settings: Settings) -> EmailProvider:
         from opsmesh.adapters.email.resend import ResendEmailProvider
         if not settings.email_api_key:
             raise ValueError("OPSMESH_EMAIL_PROVIDER=resend requires OPSMESH_EMAIL_API_KEY")
-        return ResendEmailProvider(api_key=settings.email_api_key)
+        return ResendEmailProvider(
+            api_key=settings.email_api_key,
+            # OpsMesh 2.3: base URL override (integration tests / proxies).
+            base_url=getattr(settings, "resend_base_url", "") or "",
+        )
     elif settings.email_provider == "smtp":
         # OpsMesh 2.2: real email over any SMTP server (Gmail app password,
         # Brevo, Mailgun relay, company SMTP) — stdlib only, no new dependency.

@@ -1,6 +1,9 @@
 # OPSMESH
 
 [![CI](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/bekalutamene160-byte/opsmesh/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-939%20passed-brightgreen)](#testing)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](#platform-support)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Evidence-aware, human-supervised B2B lead-to-opportunity operations agent.**
 
@@ -13,6 +16,24 @@ OPSMESH researches each inbound lead, qualifies it, drafts a personalized outrea
 - **OpsMesh 2.0 — AI Relationship Memory**: every completed run leaves durable, deduplicated facts per lead; follow-up drafts are written with the relationship history, not in spite of it.
 - **OpsMesh 2.0 — Opportunity Forecasting**: deterministic, explainable conversion estimates with auditable rationale, honest "insufficient data" results, and no invented figures.
 - **OpsMesh 2.0 — Website AI Chatbot**: a token-gated chat widget that answers from your own knowledge text and hands off conversations to the pipeline as real leads.
+
+---
+
+## Screenshots
+
+| Dashboard — KPIs + pending approvals | Leads — scored, attributed, honest email column |
+| --- | --- |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Leads](docs/screenshots/leads.png) |
+
+| Approvals — Gate 2 queue: review, approve, reject | Runs — full pipeline state machine visibility |
+| --- | --- |
+| ![Approvals](docs/screenshots/approvals.png) | ![Runs](docs/screenshots/runs.png) |
+
+| Activity — email + lead history timeline | Integrations — providers, lead sources, snippets |
+| --- | --- |
+| ![Activity](docs/screenshots/activity.png) | ![Integrations](docs/screenshots/integrations.png) |
+
+> The screenshots are live captures from the reference build (mock providers, seeded demo data) — every page you see is served by the same FastAPI app you run locally with `make demo`.
 
 ---
 
@@ -158,28 +179,92 @@ All configuration is via environment variables (prefix `OPSMESH_`). See `.env.ex
 
 ---
 
-## Email delivery — making it REAL (OpsMesh 2.2)
+## Email delivery — making it REAL with Resend (OpsMesh 2.3)
 
-The portal tells you the truth about email at all times (**Integrations → Email delivery**,
-plus the EMAIL DEMO/LIVE pill in the sidebar):
+The portal tells you the truth about email at all times (**Settings → Email delivery**,
+**Integrations → Email delivery**, plus the EMAIL DEMO/LIVE pill in the sidebar):
 
-- **Status** — provider, kill switch, demo-mode guard, test recipient, last send outcome.
+- **Status** — provider requested vs. *effective* (did the mock fallback trip?), kill switch,
+  demo-mode guard, test recipient, sender identity, webhook, recent send outcomes.
 - **Send test** — one click sends a REAL email through the configured provider and shows the
   exact provider response (or the exact error + what to fix). In demo mode the test send is
   restricted to `OPSMESH_EMAIL_TEST_RECIPIENT` so a public demo can never be an open relay.
+- **The Email column** — every run now carries the honest send outcome (`Real send` /
+  `Simulated` / `Skipped: kill switch` / `Skipped: demo guard` / `Failed`) on the Leads and
+  Runs pages. A lead marked "sent" can no longer silently mean "no email left the process".
 
-Two ways to go live:
+### Email limitations at a glance (read this before filing "it didn't send")
 
-1. **SMTP with credentials you already have** (`OPSMESH_EMAIL_PROVIDER=smtp`):
-   - Gmail: `smtp.gmail.com:587` + App Password (Google Account → Security → 2-Step → App passwords).
-   - Breivo (300/day free): `smtp-relay.brevo.com:587` + SMTP key.
-   - Or your company's own relay.
-2. **Resend API** (`OPSMESH_EMAIL_PROVIDER=resend` + `OPSMESH_EMAIL_API_KEY`):
-   verify a domain at resend.com to send to arbitrary recipients.
+| Mode | Who can receive | What you must set | Where it breaks |
+| --- | --- | --- | --- |
+| **Mock (default)** | Nobody — simulated only | Nothing | Nothing to break; EMAIL DEMO pill + Simulated badge everywhere |
+| **Resend test sender** (`onboarding@resend.dev`) | **Only the exact address you signed up to Resend with** | provider=resend, key, kill switch=false, test recipient = your Resend login | Any other recipient → Resend 403 (the UI shows the full CAUSE + FIX text) |
+| **Resend verified domain** | Anyone | + domain verified at resend.com/domains + `OPSMESH_WORKSPACE_SENDER_IDENTITY=you@yourdomain.com` | Until DKIM/SPF verify, sends stay rejected — check the dashboard |
+| **SMTP (Gmail/Brevo/company relay)** | Anyone your relay allows | provider=smtp, host/port/user/password | Gmail needs a 16-char App Password — a login password is rejected |
+| **Demo-mode relay guard** | Only `OPSMESH_EMAIL_TEST_RECIPIENT` | (applies on top of any real provider in demo mode) | Lead contact ≠ test recipient → send is skipped with the badge, not silently lost |
 
-Both need `OPSMESH_EMAIL_KILL_SWITCH=false`. Runs no longer die on misconfiguration — a demo
-guard that trips now records the send as *skipped* with the exact fix, visible in the Activity
-tab and on the dashboard.
+The three `false`-looking outcomes are **by design** and always visible: the kill switch
+(default ON) blocks every real send; the demo guard prevents a public demo from being an
+open relay; the mock fallback keeps the pipeline alive without keys. Flip each one
+deliberately with the 5 lines below.
+
+### The 5 lines that make Resend real
+
+```env
+OPSMESH_EMAIL_PROVIDER=resend
+OPSMESH_EMAIL_API_KEY=re_xxx                       # resend.com/api-keys
+OPSMESH_EMAIL_KILL_SWITCH=false                    # default is true — sends blocked!
+OPSMESH_EMAIL_TEST_RECIPIENT=you@yourmail.com      # demo guard: lead contact_email must equal this
+OPSMESH_WORKSPACE_SENDER_IDENTITY="OpsMesh <onboarding@resend.dev>"
+```
+
+**Resend's test-sender rule:** `onboarding@resend.dev` can ONLY deliver to the exact email
+address you signed up to Resend with — any other recipient is rejected with a 403 (the UI shows
+the full explanation). To send to anyone, verify a domain at
+[resend.com/domains](https://resend.com/domains) and set the sender identity to it.
+
+### "It says sent but nothing arrived" — the 5 silent causes, all fixed in 2.3
+
+| Cause | What happened before | What happens now |
+| --- | --- | --- |
+| Kill switch on (the default) | run shows `sent`, no email | run shows `sent` + **Skipped (kill switch)** badge |
+| Demo mode, no test recipient | run shows `sent`, no email | **Skipped (demo guard)** badge + exact fix |
+| Lead email ≠ test recipient | run shows `sent`, no email | **Skipped (demo guard)** badge + exact fix |
+| API key missing → mock fallback | run shows `sent`, simulated | **Simulated** badge + Settings shows `provider_effective: mock` |
+| resend.dev sender → other recipient | provider 403 | run **Failed** with the full CAUSE/FIX message |
+
+Diagnose everything in one command:
+
+```powershell
+python -m opsmesh.scripts.email_doctor --live          # key + domain verification checks
+python -m opsmesh.scripts.email_doctor --live --send   # + a REAL test email
+```
+
+### Delivery webhooks — closing the feedback loop (new in 2.3)
+
+OpsMesh no longer stops knowing about an email once Resend accepts it. Create a webhook in the
+Resend dashboard (URL `https://<your-host>/api/v1/webhooks/resend`, all `email.*` events) and
+set the signing secret:
+
+```env
+OPSMESH_RESEND_WEBHOOK_SECRET=whsec_...
+```
+
+Every event is verified with the Svix scheme (HMAC-SHA256 over `svix-id.svix-timestamp.body`,
+5-minute replay window, constant-time compare), deduplicated by `svix-id`, and then:
+
+- the **Activity tab** advances live: `sent → delivered → opened/clicked` (or `bounced`,
+  `complained`, `suppressed`, `delivery_delayed`) — statuses only move UP the ladder, so
+  out-of-order events can't downgrade one;
+- **relationship memory** records engagement ("opened our outreach email") and deliverability
+  signals ("bounced", "marked as spam") — the agent's next run knows how the lead responded;
+- a run stuck in **SEND_UNKNOWN** is resolved the moment the provider's own event stream
+  provides conclusive evidence (delivered → `SENT`, bounced/failed/suppressed → `FAILED`) —
+  the same Correction-3 evidence standard as the poll-based reconciler, delivered instantly.
+
+Alternative provider: **SMTP** (`OPSMESH_EMAIL_PROVIDER=smtp`) works with Gmail App Passwords,
+Brevo, or a company relay — see `.env.example` for recipes. Both providers need
+`OPSMESH_EMAIL_KILL_SWITCH=false`.
 
 ---
 
@@ -386,7 +471,9 @@ Gate 1 (AWAITING_EVIDENCE_REVIEW) pauses when research is insufficient. Gate 2 (
 ```bash
 # Unit + integration tests (mock providers)
 python -m pytest tests/ -q
-# 853 passed (including the lead-sources API + end-to-end integration tests)
+# 939 passed, 5 skipped (including the lead-sources API, the Resend
+# delivery-webhook suite, the full fake-Resend E2E loop, and the
+# cross-platform SQLite cancellation-safety regressions)
 
 # Eval suite (32 scenarios)
 make eval
@@ -397,6 +484,33 @@ make ci
 # Integration tests (require real API keys)
 OPSMESH_LLM_API_KEY=gsk_... OPSMESH_EXA_API_KEY=... python -m pytest tests/integration/ -v
 ```
+
+The 5 skipped tests are real-provider integration tests (Groq / Exa / Resend /
+HubSpot) that activate only when their API keys are set — see
+`tests/integration/test_real_providers.py`.
+
+---
+
+## Platform support
+
+OpsMesh 2.3.1 is verified on **both** dependency generations, so a fresh
+`pip install` and the pinned `requirements.txt` both work:
+
+| Matrix | Python | fastapi / starlette | Suite result |
+| --- | --- | --- | --- |
+| Pinned (`requirements.txt`) | 3.11 – 3.12 | 0.115.6 / 0.41.x | 939 passed, 5 skipped |
+| Latest (Dec 2026) | 3.13 | 0.168.x / 1.11.x | 939 passed, 5 skipped |
+
+Windows-specific notes (all fixed in 2.3.1 — see
+[UPGRADE-2.3.1-HOTFIX-REPORT.md](UPGRADE-2.3.1-HOTFIX-REPORT.md)):
+
+- **No `WinError 32` on temp DB cleanup** — SQLite connections are
+  cancellation-safe: a worker shutdown that lands mid-query can no longer
+  leak the file handle Windows refuses to unlink.
+- **No `Event loop is closed` warnings** — the same leak used to orphan
+  aiosqlite worker threads; both were fixed together.
+- **Graceful worker shutdown** — `Worker.stop()` gives the poll loop a
+  cooperative exit window before any forced cancellation.
 
 ---
 

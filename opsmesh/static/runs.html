@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPSMESH -- Runs</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=9">
+  <link rel="stylesheet" href="/ui/css/app.css?v=10">
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/ui/js/app.js?v=9"></script>
-  <script src="/ui/js/shell.js?v=9"></script>
+  <script src="/ui/js/app.js?v=10"></script>
+  <script src="/ui/js/shell.js?v=10"></script>
   <script>
     (async function () {
       const ok = await OPSMESH.auth.requireAuth();
@@ -94,12 +94,13 @@
             } else {
               document.getElementById("runs-table").innerHTML =
                 '<div class="table-wrap"><table>' +
-                "<thead><tr><th>Run</th><th>Lead</th><th>State</th><th>Started</th><th>Updated</th><th>Cost</th><th>Approval</th><th>Error</th></tr></thead>" +
+                "<thead><tr><th>Run</th><th>Lead</th><th>State</th><th>Email</th><th>Started</th><th>Updated</th><th>Cost</th><th>Approval</th><th>Error</th></tr></thead>" +
                 "<tbody>" + runs.map(function (r) {
                   return "<tr onclick=\"window.location.href='/ui/runs.html?id=" + encodeURIComponent(r.run_id) + "'\">" +
                     "<td><code>" + ui.escape(r.run_id) + "</code></td>" +
                     "<td><code>" + ui.escape(r.lead_id) + "</code></td>" +
                     "<td>" + ui.stateBadge(r.state) + "</td>" +
+                    "<td>" + ui.emailDeliveryBadge(r.email_delivery) + "</td>" +
                     "<td>" + ui.relativeTime(r.started_at) + "</td>" +
                     "<td>" + ui.relativeTime(r.updated_at) + "</td>" +
                     "<td>$" + (r.cost_usd || 0).toFixed(6) + "</td>" +
@@ -167,6 +168,15 @@
               row("Workspace", "<code>" + ui.escape(run.workspace_id) + "</code>") +
               row("Lead ID", "<a href=\"/ui/leads.html\"><code>" + ui.escape(run.lead_id) + "</code></a>") +
               row("State", ui.stateBadge(run.state)) +
+              row("Email delivery", ui.emailDeliveryBadge(run.email_delivery) +
+                (run.email_delivery_detail
+                  ? '<div style="font-size:12px; color:var(--text-dim); margin-top:4px;">' +
+                      ui.escape(run.email_delivery_detail) + "</div>"
+                  : "") +
+                (run.email_message_id
+                  ? '<div style="font-size:12px; margin-top:4px;">provider message id: <code>' +
+                      ui.escape(run.email_message_id) + "</code></div>"
+                  : "")) +
               row("Step ID", run.step_id) +
               row("Version", run.version) +
               row("Started", ui.formatDate(run.started_at)) +

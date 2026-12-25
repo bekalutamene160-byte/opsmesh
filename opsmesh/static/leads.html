@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPSMESH -- Leads</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=9">
+  <link rel="stylesheet" href="/ui/css/app.css?v=10">
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/ui/js/app.js?v=9"></script>
-  <script src="/ui/js/shell.js?v=9"></script>
+  <script src="/ui/js/app.js?v=10"></script>
+  <script src="/ui/js/shell.js?v=10"></script>
   <script>
     (async function () {
       const ok = await OPSMESH.auth.requireAuth();
@@ -219,11 +219,12 @@
         api.get("/api/v1/runs", { limit: 100 }).then(function (data) {
           const runs = (data.runs || []).filter(function (r) { return r.lead_id === leadId; });
           document.getElementById("runs-body").innerHTML = runs.length
-            ? '<div class="table-wrap"><table><thead><tr><th>Run</th><th>State</th><th>Updated</th><th>Cost</th><th>Last error</th></tr></thead><tbody>' +
+            ? '<div class="table-wrap"><table><thead><tr><th>Run</th><th>State</th><th>Email</th><th>Updated</th><th>Cost</th><th>Last error</th></tr></thead><tbody>' +
               runs.map(function (r) {
                 return '<tr class="row-link" onclick="window.location.href=\'/ui/runs.html?id=' + encodeURIComponent(r.run_id) + '\'">' +
                   "<td><code>" + ui.escape(r.run_id) + "</code></td>" +
                   "<td>" + ui.stateBadge(r.state) + "</td>" +
+                  "<td>" + ui.emailDeliveryBadge(r.email_delivery) + "</td>" +
                   "<td>" + ui.relativeTime(r.updated_at) + "</td>" +
                   "<td>$" + (r.cost_usd || 0).toFixed(4) + "</td>" +
                   "<td>" + (r.last_error ? ui.escape(r.last_error).substring(0, 60) : "--") + "</td>" +

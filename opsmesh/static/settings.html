@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OPSMESH — Settings</title>
-  <link rel="stylesheet" href="/ui/css/app.css?v=9">
+  <link rel="stylesheet" href="/ui/css/app.css?v=10">
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/ui/js/app.js?v=9"></script>
-  <script src="/ui/js/shell.js?v=9"></script>
+  <script src="/ui/js/app.js?v=10"></script>
+  <script src="/ui/js/shell.js?v=10"></script>
   <script>
     (async function () {
       const ok = await OPSMESH.auth.requireAuth();
@@ -36,6 +36,20 @@
         "</div>" +
 
         '<div class="card">' +
+          '<h2>Email delivery</h2>' +
+          '<p style="color: var(--text-dim); font-size: 13px; margin: 0 0 12px;">' +
+            'The truth about email: which provider is really wired, whether real ' +
+            'sends are allowed, and a one-click REAL test send.' +
+          '</p>' +
+          '<div id="email-status"></div>' +
+          '<div class="card-actions">' +
+            '<input id="test-to" type="email" placeholder="test recipient (your email)" style="max-width: 280px;">' +
+            '<button id="test-send-btn" class="btn primary">Send real test email</button>' +
+          '</div>' +
+          '<div id="test-result"></div>' +
+        "</div>" +
+
+        '<div class="card">' +
           '<h2>Server health</h2>' +
           '<div id="health"></div>' +
         "</div>" +
@@ -50,6 +64,10 @@
       ui.showLoading("#providers");
       ui.showLoading("#health");
       ui.showLoading("#account");
+      ui.showLoading("#email-status");
+
+      // --- Email delivery card (independent of the provider grid) ---
+      loadEmailStatus();
 
       try {
         const [health, integrations] = await Promise.all([
@@ -149,6 +167,93 @@
 
       function row(k, v) {
         return "<tr><td>" + ui.escape(k) + "</td><td>" + v + "</td></tr>";
+      }
+
+      // ---------------------------------------------------------------
+      // Email delivery card (OpsMesh 2.3) — the truth about email + a
+      // one-click REAL test send through the configured provider.
+      // ---------------------------------------------------------------
+      async function loadEmailStatus() {
+        try {
+          const s = await api.get("/api/v1/email/status");
+          const kindCls = s.real_delivery ? "success" : "warning";
+          const html =
+            '<div class="table-wrap"><table>' +
+              row("Provider requested", "<code>" + ui.escape(s.provider_requested || "--") + "</code>") +
+              row("Provider effective", '<span class="badge ' + kindCls + '">' + ui.escape(s.provider_effective || "--") + "</span>" +
+                (s.real_delivery ? " <span class='badge success'>real delivery</span>"
+                                 : " <span class='badge warning'>SIMULATED</span>")) +
+              row("Kill switch", s.kill_switch
+                ? '<span class="badge danger">ON — all real sends blocked</span>'
+                : '<span class="badge success">OFF</span>') +
+              row("Demo mode", s.demo_mode
+                ? '<span class="badge neutral">single_user_demo</span>'
+                : '<span class="badge success">off</span>') +
+              row("Test recipient", s.test_recipient
+                ? "<code>" + ui.escape(s.test_recipient) + "</code>"
+                : '<span style="color: var(--danger);">not set (demo sends to other addresses are skipped)</span>') +
+              row("Sender identity", "<code>" + ui.escape(s.sender_identity || "--") + "</code>") +
+              row("Webhook (delivery events)", s.webhook_configured
+                ? '<span class="badge success">configured</span>'
+                : '<span class="badge neutral">not configured</span>') +
+              row("Recent sends", (s.sends && typeof s.sends.sent === "number")
+                ? Object.keys(s.sends).filter(function (k) { return s.sends[k] > 0; })
+                    .map(function (k) { return "<span class='badge neutral'>" + ui.escape(k) + ": " + s.sends[k] + "</span>"; })
+                    .join(" ") || "none"
+                : "none") +
+            "</table></div>" +
+            (s.guidance && s.guidance.length
+              ? '<h3 style="margin-top:14px;">How to make email real</h3><ul class="plain-list">' +
+                s.guidance.map(function (g) { return "<li>" + ui.escape(g) + "</li>"; }).join("") + "</ul>"
+              : "");
+
+          document.getElementById("email-status").innerHTML = html;
+
+          const input = document.getElementById("test-to");
+          if (input && s.test_recipient && !input.value) {
+            input.value = s.test_recipient;
+          }
+          const btn = document.getElementById("test-send-btn");
+          if (btn) {
+            btn.addEventListener("click", async function () {
+              const to = (document.getElementById("test-to").value || "").trim();
+              const out = document.getElementById("test-result");
+              if (!to) {
+                out.innerHTML = '<div class="empty"><div class="title">Enter a recipient first</div></div>';
+                return;
+              }
+              btn.disabled = true;
+              btn.textContent = "Sending...";
+              out.innerHTML = '<div class="dim">Sending a real test email to ' + ui.escape(to) + "...</div>";
+              try {
+                const r = await api.post("/api/v1/email/test", { to: to });
+                if (r.status === "sent") {
+                  out.innerHTML = '<div class="empty" style="border-color: var(--success);">' +
+                    '<div class="title" style="color: var(--success);">SENT — check the inbox (and spam folder) for ' + ui.escape(to) + "</div>" +
+                    '<div class="hint">Provider ' + ui.escape(r.provider || "?") + " accepted the email (message id <code>" +
+                    ui.escape(String(r.message_id || "")) + "</code>). If it does not arrive within a minute, check spam, then verify your sender domain at resend.com.</div></div>";
+                } else {
+                  out.innerHTML = '<div class="empty"><div class="title">' + ui.escape(r.status || "done") + "</div>" +
+                    '<div class="hint">' + ui.escape(r.reason || r.error || "") + "</div></div>";
+                }
+              } catch (e) {
+                const d = e.data || {};
+                const why = d.reason || d.error || e.message || String(e);
+                const tips = (d.guidance && d.guidance.length)
+                  ? '<ul class="plain-list">' + d.guidance.map(function (g) { return "<li>" + ui.escape(g) + "</li>"; }).join("") + "</ul>"
+                  : "";
+                out.innerHTML = '<div class="empty" style="border-color: var(--danger);">' +
+                  '<div class="title" style="color: var(--danger);">Test send failed (' + ui.escape(String(e.status || "error")) + ")</div>" +
+                  '<div class="hint">' + ui.escape(why) + "</div>" + tips + "</div>";
+              } finally {
+                btn.disabled = false;
+                btn.textContent = "Send real test email";
+              }
+            });
+          }
+        } catch (e) {
+          ui.showError("#email-status", e.message);
+        }
       }
     })();
   </script>

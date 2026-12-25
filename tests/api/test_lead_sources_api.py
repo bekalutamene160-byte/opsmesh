@@ -235,11 +235,34 @@ def test_test_button_refuses_disabled_source(client):
 # ---------------------------------------------------------------------------
 
 
+def _iter_app_paths(app) -> list[str]:
+    """Collect every route path an app serves, across starlette versions.
+
+    starlette <= 0.4x flattens included routers into app.routes, so
+    [r.path for r in app.routes] sees every endpoint directly. starlette
+    1.x wraps each included router in an _IncludedRouter object (no .path)
+    that keeps the original APIRouter — the paths are still served, just
+    nested. Walk both shapes so the duplicate-route assertion holds on
+    every fastapi/starlette combination the project supports.
+    """
+    paths: list[str] = []
+    for r in app.routes:
+        path = getattr(r, "path", None)
+        if path is not None:
+            paths.append(path)
+            continue
+        # starlette 1.x: _IncludedRouter.original_router.routes
+        inner = getattr(r, "original_router", None)
+        if inner is not None:
+            for ir in getattr(inner, "routes", []):
+                ip = getattr(ir, "path", None)
+                if ip is not None:
+                    paths.append(ip)
+    return paths
+
+
 def test_repeated_create_app_no_duplicate_routes():
     app1 = create_app(webhook_secret="s")
     app2 = create_app(webhook_secret="s")
-    paths = [
-        r.path for r in app2.routes
-        if getattr(r, "path", "").startswith("/api/v1/hooks/lead")
-    ]
+    paths = [p for p in _iter_app_paths(app2) if p.startswith("/api/v1/hooks/lead")]
     assert len(paths) == 1, f"expected exactly one ingest route, found {paths}"
